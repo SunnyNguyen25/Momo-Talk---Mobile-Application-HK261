@@ -1,10 +1,13 @@
 import { router } from 'expo-router';
+import { useEffect } from 'react';
 import { Image, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { AppBackground } from '@/components/app-background';
 import { PrimaryButton } from '@/components/momotalk-ui';
+import { supabase } from '@/services/supabase';
 
 export default function Welcome() {
+  useEffect(() => { supabase.auth.getSession().then(({ data }) => { if (data.session) router.replace('/role'); }); }, []); // already signed in
   return <AppBackground><SafeAreaView style={s.safe}><View style={s.center}>
     <Image source={require('@/assets/user/momotalk-logo-transparent.png')} style={s.logo} />
     <Text style={s.title}>MomoTalk</Text>

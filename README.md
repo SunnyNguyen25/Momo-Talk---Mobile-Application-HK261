@@ -1,81 +1,52 @@
-# MomoTalk FE
+# MomoTalk
 
-Giao diện mobile MomoTalk được xây bằng Expo, React Native và TypeScript. Dự án hiện dùng dữ liệu giả (mock state), chưa kết nối backend hay lưu dữ liệu lâu dài.
+Mobile app for children with autism who communicate with picture cards (an Avaz-like AAC app). A child picks symbol cards to build a sentence, and a caregiver manages categories and cards. Built for the Mobile Application Development course (HK261).
 
-## Yêu cầu
+This repository holds the whole project:
 
-- Node.js 24 LTS (khuyến nghị)
-- npm
-
-## Chạy dự án
-
-Mở Terminal và chạy:
-
-```bash
-cd "/Users/nguyenthanhthao/Documents/Mobile app/FE"
-npm install
-npx expo start
-```
-
-Sau khi Expo khởi động, chọn một trong các cách sau:
-
-- Nhấn `w` để chạy trên trình duyệt web.
-- Nhấn `i` để mở iOS Simulator (cần cài Xcode).
-- Nhấn `a` để mở Android Emulator (cần cài Android Studio).
-- Quét QR bằng Expo Go để mở trên điện thoại thật.
-
-Để chạy web trên cổng cố định 8081 và xóa cache:
-
-```bash
-npx expo start --web --clear --port 8081
-```
-
-## Kiểm tra mã nguồn
-
-```bash
-npx tsc --noEmit
-npm run lint
-```
-
-## Vị trí code
-
-Phần code cần chỉnh chủ yếu nằm trong `src/`:
-
-| Vị trí | Nội dung |
+| Folder | What it is |
 | --- | --- |
-| `src/app/` | Các màn hình và route Expo Router. |
-| `src/app/board.tsx` | Parent/Child Image Board, Keyboard Board, modal Add Card và Add Category. |
-| `src/app/index.tsx` | Màn hình chào mừng. |
-| `src/app/login.tsx` | Màn hình đăng nhập mock. |
-| `src/app/role.tsx` | Chọn vai trò Parent hoặc Child. |
-| `src/app/profile.tsx`, `src/app/settings.tsx` | Profile và Settings. |
-| `src/components/` | Component dùng chung: nền, bottom bar và UI hỗ trợ. |
-| `src/components/app-background.tsx` | Nền hồng/texture dùng chung. |
-| `src/components/bottom-bar.tsx` | Thanh tab dưới cùng. |
-| `src/store/ui-context.tsx` | State UI trong phiên: role, profile và grid size. |
-| `src/data/mockSymbols.ts` | Dữ liệu symbol mock. |
+| [`frontend/`](frontend/README.md) | Mobile app: Expo, React Native, TypeScript. |
+| [`backend/`](backend/README.md) | REST API: FastAPI + Supabase (Auth, PostgreSQL, Storage). |
+| [`backend/db/`](backend/db/README.md) | SQL scripts that create the Supabase database. |
 
-## Vị trí asset
+The app signs users in with Supabase directly, then calls the backend with the user's access token. The backend forwards that token to Supabase, so the database's row level security decides what each user can see or change. The AI sentence suggestions are not built yet; that part of the child keyboard still uses mock data.
 
-| Vị trí | Nội dung |
-| --- | --- |
-| `assets/figma/` | Asset được tải từ Figma: board, filter, icon và background. |
-| `assets/figma/ASSET_MANIFEST.md` | Danh sách nguồn asset Figma. |
-| `assets/user/` | Logo, avatar và hình minh họa role. |
-| `assets/arasaac/` | Symbol ARASAAC dùng làm dữ liệu mock. |
+## Quick start
 
-Không dùng URL Figma ở runtime; hãy thêm asset mới vào thư mục cục bộ phù hợp rồi import bằng `require(...)`.
+You need Node.js (24 LTS recommended), Python 3.12 and a Supabase project.
 
-## Luồng đang có
+1. **Database:** run the scripts in `backend/db/` in the Supabase SQL Editor, then create a test user in Supabase Auth.
+2. **Backend:**
+   ```bash
+   cd backend
+   python -m venv .venv && source .venv/bin/activate     # Windows: .venv\Scripts\activate
+   pip install -r requirements.txt
+   cp .env.example .env                                  # fill SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY
+   uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+   ```
+3. **Frontend** (in a second terminal):
+   ```bash
+   cd frontend
+   npm install
+   cp .env.example .env.local        # fill the three EXPO_PUBLIC_* values
+   npx expo start
+   ```
+   Press `w` for the browser, or scan the QR code with Expo Go. On a real phone, set `EXPO_PUBLIC_API_URL` to your computer's LAN IP (`http://<IP>:8000`).
 
-- Welcome → Login → chọn Parent/Child.
-- Parent Image Board: filter, chọn card, Add Card và Add Category UI/mock state.
-- Child Image Board: chọn symbol để ghép câu.
-- Child Keyboard Board: gõ để hiện Suggestions và AI Recommend.
-- Settings/Profile: cập nhật state trong phiên.
+## Environment files
 
-## Lưu ý
+| File | Holds | Committed? |
+| --- | --- | --- |
+| `backend/.env` | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | No |
+| `frontend/.env.local` | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY` | No |
+| `*/.env.example` | placeholders for the files above | Yes |
 
-- Add Card và Add Category hiện mới là UI/mock interaction, chưa lưu item mới vào grid.
-- Chưa có authentication, backend hoặc persistence.
-- Nên kiểm tra thêm trên thiết bị iOS/Android thật, nhất là safe area và bàn phím.
+Only public values go in these files. Never commit the database password or the `sb_secret_...` key.
+
+## Checks
+
+```bash
+cd backend  && pytest                          # API tests, Supabase and ARASAAC are mocked
+cd frontend && npx tsc --noEmit && npm run lint
+```
