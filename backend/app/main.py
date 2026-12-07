@@ -1,0 +1,36 @@
+from contextlib import asynccontextmanager
+
+import httpx
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
+from .config import get_settings
+from .errors import ok, register_error_handlers
+from .routers import cards, categories, images, me
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings = get_settings()
+    app.state.http = httpx.AsyncClient(timeout=settings.http_timeout_seconds)
+    app.state.auth_cache = {}
+    yield
+    await app.state.http.aclose()
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="MomoTalk API", version="1.0.0", lifespan=lifespan)
+    register_error_handlers(app)
+    # Lets the Expo web build (a browser on another origin) call the API. Native apps do not need it.
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
+
+    @app.get("/api/v1/health", tags=["system"])
+    async def health():
+        return ok({"status": "ok"})
+
+    for r in (me.router, categories.router, cards.router, images.router):
+        app.include_router(r, prefix="/api/v1")
+    return app
+
+
+app = create_app()
