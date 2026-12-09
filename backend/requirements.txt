@@ -3,6 +3,7 @@ uvicorn[standard]>=0.27
 httpx>=0.27
 pydantic-settings>=2.2
 python-multipart>=0.0.9
+litellm>=1.0
 # tests
 pytest>=8.0
 respx>=0.21

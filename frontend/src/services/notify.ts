@@ -1,7 +1,20 @@
-import { Alert, Platform } from 'react-native';
+export type Notice = { title: string; message?: string };
 
-// Alert.alert does nothing in a web browser, so use window.alert there.
+type Listener = (notice: Notice) => void;
+const listeners = new Set<Listener>();
+const pending: Notice[] = [];
+
 export function notify(title: string, message?: string) {
-  if (Platform.OS === 'web') window.alert(message ? `${title}\n\n${message}` : title);
-  else Alert.alert(title, message);
+  const notice = { title, message };
+  if (listeners.size === 0) {
+    pending.push(notice);
+    return;
+  }
+  listeners.forEach((listener) => listener(notice));
+}
+
+export function subscribeToNotices(listener: Listener) {
+  listeners.add(listener);
+  pending.splice(0).forEach(listener);
+  return () => { listeners.delete(listener); };
 }

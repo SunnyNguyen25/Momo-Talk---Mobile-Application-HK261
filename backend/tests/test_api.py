@@ -15,8 +15,9 @@ def sent_json(route):
 
 # ------------------------------------------------------------------ system / auth
 def test_health_needs_no_token(api):
-    r = api.get("/api/v1/health")
-    assert r.status_code == 200 and r.json() == {"success": True, "data": {"status": "ok"}}
+    for path in ("/health", "/api/v1/health"):
+        r = api.get(path)
+        assert r.status_code == 200 and r.json() == {"success": True, "data": {"status": "ok"}}
 
 
 def test_missing_token(api):

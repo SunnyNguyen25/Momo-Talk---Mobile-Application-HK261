@@ -29,17 +29,17 @@ You need Node.js (24 LTS recommended), Python 3.12 and a Supabase project.
    ```bash
    cd frontend
    npm install
-   cp .env.example .env.local        # fill the three EXPO_PUBLIC_* values
+   cp .env.example .env.local        # fill the two Supabase EXPO_PUBLIC_* values
    npx expo start
    ```
-   Press `w` for the browser, or scan the QR code with Expo Go. On a real phone, set `EXPO_PUBLIC_API_URL` to your computer's LAN IP (`http://<IP>:8000`).
+   Press `w` for the browser, or scan the QR code with Expo Go. During development, the app uses the Expo host for the backend on port 8000.
 
 ## Environment files
 
 | File | Holds | Committed? |
 | --- | --- | --- |
 | `backend/.env` | `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY` | No |
-| `frontend/.env.local` | `EXPO_PUBLIC_API_URL`, `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY` | No |
+| `frontend/.env.local` | `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_KEY`; `EXPO_PUBLIC_API_URL` for deployed apps | No |
 | `*/.env.example` | placeholders for the files above | Yes |
 
 Only public values go in these files. Never commit the database password or the `sb_secret_...` key.

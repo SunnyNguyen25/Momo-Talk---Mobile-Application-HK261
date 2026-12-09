@@ -1,6 +1,6 @@
 # MomoTalk backend (FastAPI + Supabase)
 
-Everything except the AI suggestions (those come later). The API acts **as the signed-in user**:
+The API acts **as the signed-in user**:
 each request forwards the caller's Supabase access token, so the Row Level Security policies in
 your database decide what the user can see or change. The backend needs **only the public
 (publishable) key** — never put the secret key or the database password in this project.
@@ -17,6 +17,9 @@ pip install -r requirements.txt
 cp .env.example .env                                    # fill SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY
 uvicorn app.main:app --reload
 ```
+To enable Gemini suggestions, add `GEMINI_API_KEY` or `GEMINI_API` to `backend/.env` and restart the backend.
+`GEMINI_MODEL` defaults to `gemini/gemini-3.6-flash`. Without a key or when Gemini is unavailable,
+the endpoint returns no sentence suggestions.
 Interactive docs: http://127.0.0.1:8000/docs — click **Authorize** and paste a Supabase access token
 (the smoke test script prints how to obtain one by signing in).
 
@@ -41,6 +44,7 @@ python scripts/smoke_test.py  # against the REAL project (needs TEST_EMAIL / TES
 | PATCH / DELETE | `/cards/{id}` | edit / hide / delete own card |
 | PUT | `/cards/{id}/image` | upload own photo (JPEG/PNG/WebP, max 2 MB, multipart `file`) |
 | GET | `/images/suggestions?q=&lang=` | picture suggestions for a caption (ARASAAC) |
+| POST | `/suggestions` | suggest existing cards for selected IDs or a Keyboard query; body `{ "selected_ids": [], "language": "vi", "query": "" }` |
 
 Responses: `{"success": true, "data": ...}` or `{"success": false, "error": {"code", "message"}}`.
 Error codes: `AUTH_TOKEN_MISSING/INVALID/EXPIRED` (401), `ACCESS_DENIED`, `BUILTIN_READ_ONLY` (403),

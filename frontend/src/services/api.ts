@@ -1,7 +1,22 @@
+import Constants from 'expo-constants';
 import { Platform } from 'react-native';
 import { supabase } from './supabase';
 
-const BASE = `${(process.env.EXPO_PUBLIC_API_URL ?? '').replace(/\/$/, '')}/api/v1`;
+function apiBaseUrl() {
+  if (__DEV__) {
+    const hostUri = Constants.expoConfig?.hostUri;
+    const host = Platform.OS === 'web'
+      ? window.location.hostname
+      : hostUri && new URL(hostUri.includes('://') ? hostUri : `http://${hostUri}`).hostname;
+    if (host) {
+      const localHost = Platform.OS === 'android' && host === 'localhost' ? '10.0.2.2' : host;
+      return `http://${localHost}:8000/api/v1`;
+    }
+  }
+  const configured = process.env.EXPO_PUBLIC_API_URL?.replace(/\/$/, '');
+  if (!configured) throw new ApiError(0, 'API_URL_MISSING', 'Backend address is not configured.');
+  return `${configured}/api/v1`;
+}
 
 export type Language = 'vi' | 'en';
 export type Profile = { id: string; email: string | null; full_name: string | null; avatar_url: string | null; language: Language; grid_columns: 3 | 4 | 6 };
@@ -21,13 +36,13 @@ async function accessToken(forceRefresh = false) {
   return data.session.access_token;
 }
 
-async function request<T>(method: string, path: string, opts: { query?: Record<string, string | number | undefined | null>; json?: unknown; form?: FormData } = {}, retried = false): Promise<T> {
+async function request<T>(method: string, path: string, opts: { query?: Record<string, string | number | undefined | null>; json?: unknown; form?: FormData; signal?: AbortSignal } = {}, retried = false): Promise<T> {
   const qs = Object.entries(opts.query ?? {}).filter(([, v]) => v !== undefined && v !== null && v !== '').map(([k, v]) => `${k}=${encodeURIComponent(String(v))}`).join('&');
   const headers: Record<string, string> = { Authorization: `Bearer ${await accessToken(retried)}` };
   if (opts.json !== undefined) headers['Content-Type'] = 'application/json';
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}${qs ? `?${qs}` : ''}`, { method, headers, body: opts.form ?? (opts.json !== undefined ? JSON.stringify(opts.json) : undefined) });
+    res = await fetch(`${apiBaseUrl()}${path}${qs ? `?${qs}` : ''}`, { method, headers, body: opts.form ?? (opts.json !== undefined ? JSON.stringify(opts.json) : undefined), signal: opts.signal });
   } catch {
     throw new ApiError(0, 'NETWORK', 'Cannot reach the server. Check your connection and try again.');
   }
@@ -55,7 +70,11 @@ export const createCategory = (body: { name_vi?: string; name_en?: string }) => 
 
 export const listCards = async (o: { categoryId?: string | null; q?: string; limit?: number } = {}) =>
   (await request<{ cards: Card[] }>('GET', '/cards', { query: { category_id: o.categoryId, q: o.q, limit: o.limit ?? 200 } })).cards;
+export type SentenceSuggestions = { rows: Card[][]; status?: 'ok' | 'empty' | 'rate_limited' | 'unavailable' };
+export const suggestCards = (body: { selected_ids?: string[]; language: Language; query?: string }, signal?: AbortSignal) =>
+  request<SentenceSuggestions>('POST', '/suggestions', { json: body, signal });
 export const createCard = (body: { label_vi?: string; label_en?: string; category_id?: string; arasaac_id?: number }) => request<Card>('POST', '/cards', { json: body });
+export const deleteCard = (id: string) => request<{ deleted: boolean }>('DELETE', `/cards/${id}`);
 export const uploadCardImage = async (id: string, img: PickedImage) => request<Card>('PUT', `/cards/${id}/image`, { form: await imageForm(img) });
 
 export const suggestImages = async (q: string, lang: Language) =>

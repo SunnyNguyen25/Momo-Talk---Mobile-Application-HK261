@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -16,6 +17,8 @@ class Settings(BaseSettings):
 
     arasaac_api_url: str = "https://api.arasaac.org/v1"
     arasaac_static_url: str = "https://static.arasaac.org/pictograms"
+    gemini_api_key: str | None = Field(default=None, validation_alias=AliasChoices("GEMINI_API_KEY", "GEMINI_API"))
+    gemini_model: str = "gemini/gemini-3.6-flash"
 
 
 @lru_cache
