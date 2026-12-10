@@ -3,7 +3,7 @@ import { getMe, type Language, type Profile } from '@/services/api';
 import { supabase } from '@/services/supabase';
 type GridSize = 3 | 4 | 6;
 type AppRole = 'Parent' | 'Child';
-type Ui = { gridSize: GridSize; setGridSize: (size: GridSize) => void; name: string; setName: (name: string) => void; role: AppRole; setRole: (role: AppRole) => void; email: string; avatarUrl: string | null; setAvatarUrl: (url: string | null) => void; language: Language };
+type Ui = { gridSize: GridSize; setGridSize: (size: GridSize) => void; name: string; setName: (name: string) => void; role: AppRole; setRole: (role: AppRole) => void; email: string; avatarUrl: string | null; setAvatarUrl: (url: string | null) => void; language: Language; setLanguage: (language: Language) => void };
 const Context = createContext<Ui | undefined>(undefined);
 export function UiProvider({ children }: PropsWithChildren) {
   const [gridSize,setGridSize]=useState<GridSize>(4); const [name,setName]=useState(''); const [role,setRole]=useState<AppRole>('Parent');
@@ -16,6 +16,6 @@ export function UiProvider({ children }: PropsWithChildren) {
     });
     return ()=>subscription.unsubscribe();
   },[]);
-  return <Context.Provider value={{gridSize,setGridSize,name,setName,role,setRole,email,avatarUrl,setAvatarUrl,language}}>{children}</Context.Provider>;
+  return <Context.Provider value={{gridSize,setGridSize,name,setName,role,setRole,email,avatarUrl,setAvatarUrl,language,setLanguage}}>{children}</Context.Provider>;
 }
 export function useUi(){const value=useContext(Context);if(!value)throw new Error('useUi must be used inside UiProvider');return value;}
