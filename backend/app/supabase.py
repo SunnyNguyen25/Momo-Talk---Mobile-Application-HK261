@@ -1,8 +1,8 @@
 """Thin client that talks to Supabase *as the signed-in user*.
 
-Every call carries the caller's access token, so Postgres Row Level Security and the
-Storage policies decide what the user may see or change. The backend never uses the
-secret / service-role key.
+Every normal app call carries the caller's access token, so Postgres Row Level Security
+and Storage policies decide what the user may see or change. A separate, optional
+server-only client may use a secret key for Gemini key status.
 """
 import re
 from urllib.parse import quote

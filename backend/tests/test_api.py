@@ -70,6 +70,17 @@ def test_update_me_sends_only_changed_fields(api):
 
 
 # ------------------------------------------------------------------ categories
+def test_list_categories_includes_saved_arasaac_image(api):
+    image_url = "https://static.arasaac.org/pictograms/1234/1234_500.png"
+    api.mock.get(f"{SB}/rest/v1/categories").respond(200, json=[
+        {"id": CAT_ID, "owner_id": None, "name_vi": "Đồ ăn", "name_en": "Food",
+         "sort_order": 1, "arasaac_id": 1234, "image_url": image_url},
+    ])
+    r = api.get("/api/v1/categories", headers=GOOD)
+    assert r.status_code == 200
+    assert r.json()["data"]["categories"][0]["image_url"] == image_url
+
+
 def test_duplicate_category_is_409(api):
     api.mock.post(f"{SB}/rest/v1/categories").respond(409, json={"code": "23505", "message": "dup"})
     r = api.post("/api/v1/categories", json={"name_en": "Breakfast"}, headers=GOOD)
@@ -95,6 +106,15 @@ def test_cannot_delete_builtin_category(api):
     assert r.status_code == 403 and r.json()["error"]["code"] == "BUILTIN_READ_ONLY"
 
 
+def test_delete_own_category(api):
+    api.mock.get(f"{SB}/rest/v1/categories").respond(200, json=[{"id": CAT_ID, "owner_id": USER_ID}])
+    deleted = api.mock.delete(f"{SB}/rest/v1/categories").respond(204)
+    response = api.delete(f"/api/v1/categories/{CAT_ID}", headers=GOOD)
+    assert response.status_code == 200
+    assert response.json()["data"] == {"deleted": True}
+    assert deleted.calls.last.request.url.params["id"] == f"eq.{CAT_ID}"
+
+
 # ------------------------------------------------------------------ cards
 def test_list_cards_resolves_image_urls_and_search(api):
     rows = [
@@ -116,7 +136,7 @@ def test_list_cards_resolves_image_urls_and_search(api):
     assert data["cards"][0]["is_builtin"] is True
     assert data["cards"][1]["image_url"] == f"{SB}/storage/v1/object/sign/personal/x.jpg?token=t"
     p = route.calls.last.request.url.params
-    assert p["or"] == "(label_vi.ilike.wat*,label_en.ilike.wat*)"
+    assert p["label_en"] == "ilike.wat*"
     assert p["category_id"] == f"eq.{CAT_ID}" and p["limit"] == "10"
     assert sent_json(sign)["paths"] == [f"{USER_ID}/x.jpg"]
 
@@ -124,7 +144,7 @@ def test_list_cards_resolves_image_urls_and_search(api):
 def test_search_text_cannot_inject_filters(api):
     route = api.mock.get(f"{SB}/rest/v1/child_cards").respond(200, json=[])
     api.get("/api/v1/cards", params={"q": "a),(owner_id.is.null"}, headers=GOOD)
-    assert route.calls.last.request.url.params["or"] == "(label_vi.ilike.aowneridisnull*,label_en.ilike.aowneridisnull*)"
+    assert route.calls.last.request.url.params["label_en"] == "ilike.aowneridisnull*"
 
 
 def test_create_card_with_suggested_picture(api):

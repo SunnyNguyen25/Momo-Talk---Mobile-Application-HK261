@@ -40,7 +40,7 @@ async def list_cards(
     if q:
         term = _clean_query(q)
         if term:
-            params["or"] = f"(label_vi.ilike.{term}*,label_en.ilike.{term}*)"
+            params["label_en"] = f"ilike.{term}*"
     rows, total = await db.table("GET", "child_cards", params=params, count=True)
     return ok({"total": total, "limit": limit, "offset": offset, "cards": await with_image_urls(db, rows)})
 

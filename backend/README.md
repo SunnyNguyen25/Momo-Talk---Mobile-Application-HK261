@@ -2,8 +2,7 @@
 
 The API acts **as the signed-in user**:
 each request forwards the caller's Supabase access token, so the Row Level Security policies in
-your database decide what the user can see or change. The backend needs **only the public
-(publishable) key** — never put the secret key or the database password in this project.
+your database decide what the user can see or change. Account Gemini keys are encrypted by the backend and restricted by RLS. A separate Supabase secret key is optional for durable shared-key disable status. Never put that key in the APK or repository.
 
 ## Set up the database
 
@@ -17,16 +16,22 @@ pip install -r requirements.txt
 cp .env.example .env                                    # fill SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY
 uvicorn app.main:app --reload
 ```
-To enable Gemini suggestions, add `GEMINI_API_KEY` or `GEMINI_API` to `backend/.env` and restart the backend.
-`GEMINI_MODEL` defaults to `gemini/gemini-3.6-flash`. Without a key or when Gemini is unavailable,
+Shared Gemini suggestions use the included `gemini_keys.json`. Restart the backend after changing it. No Gemini key environment variable is needed.
+`GEMINI_MODEL` defaults to `gemini/gemini-3.6-flash`. Without a usable key or when Gemini is unavailable,
 the endpoint returns no sentence suggestions.
+
+### Shared and account-linked Gemini keys
+
+The repository includes `gemini_keys.json` with the shared keys. The backend reads that file automatically at startup; on Render it uses `/etc/secrets/gemini_keys.json` instead if that file exists. It tries a user's personal key first, then the shared keys. On Gemini 429 or invalid credentials, it marks that key disabled and tries the next one. A disabled key stays off until you re-enable it. Keys from one Google Cloud project share the same quota. Keep each shared key in a different project if you need independent project quotas. The included JSON is copied into the backend Docker image; never expose it through the mobile app.
+
+Run migrations `005_gemini_key_state.sql`, `006_user_gemini_keys.sql`, and `008_user_gemini_keys_rls.sql`. Set `GEMINI_KEY_ENCRYPTION_KEY` on the backend. Generate it with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` and keep it unchanged on future deploys: changing it makes saved account keys unreadable. Keys entered in Profile by Parent or Child are encrypted before storage, tied to the signed-in account, and never returned to the app. Profile shows when a key is disabled and why it needs replacing. A new key re-enables the account key. `SUPABASE_SECRET_KEY` is optional for persistent disabled status of shared keys.
 Interactive docs: http://127.0.0.1:8000/docs — click **Authorize** and paste a Supabase access token
 (the smoke test script prints how to obtain one by signing in).
 
 ## Test it
 
 ```bash
-pytest                      # 27 tests, Supabase and ARASAAC are mocked, no internet needed
+pytest                      # Supabase and ARASAAC are mocked; no internet needed
 python scripts/smoke_test.py  # against the REAL project (needs TEST_EMAIL / TEST_PASSWORD env vars)
 ```
 
@@ -37,14 +42,15 @@ python scripts/smoke_test.py  # against the REAL project (needs TEST_EMAIL / TES
 | GET | `/health` | liveness check |
 | GET / PATCH | `/me` | profile, language, grid size 3/4/6 (Profile, Settings) |
 | PUT | `/me/avatar` | profile picture (multipart `file`) |
+| GET / PUT / DELETE | `/me/gemini-key` | inspect, replace or remove the signed-in user's personal Gemini key |
 | GET / POST | `/categories` | list built-in + own / create (Add New Category) |
 | PATCH / DELETE | `/categories/{id}` | edit / delete own category |
-| GET | `/cards?category_id=&q=&limit=&offset=` | cards for Child Mode, category filter, Keyboard-tab prefix search |
+| GET | `/cards?category_id=&q=&limit=&offset=` | cards for Child Mode, category filter, English-label prefix search in Keyboard mode |
 | POST | `/cards` | create card (Add New Card); optional `arasaac_id` = suggested picture |
 | PATCH / DELETE | `/cards/{id}` | edit / hide / delete own card |
 | PUT | `/cards/{id}/image` | upload own photo (JPEG/PNG/WebP, max 2 MB, multipart `file`) |
 | GET | `/images/suggestions?q=&lang=` | picture suggestions for a caption (ARASAAC) |
-| POST | `/suggestions` | suggest existing cards for selected IDs or a Keyboard query; body `{ "selected_ids": [], "language": "vi", "query": "" }` |
+| POST | `/suggestions` | suggest existing cards for selected IDs or a Keyboard query in English; body `{ "selected_ids": [], "language": "en", "query": "" }` |
 
 Responses: `{"success": true, "data": ...}` or `{"success": false, "error": {"code", "message"}}`.
 Error codes: `AUTH_TOKEN_MISSING/INVALID/EXPIRED` (401), `ACCESS_DENIED`, `BUILTIN_READ_ONLY` (403),
@@ -55,5 +61,13 @@ Not in the backend on purpose: sign-up, sign-in, forgot password, change e-mail/
 app calls Supabase Auth directly for those.
 
 ## Deploy
-`docker build -t momotalk-api .` then run with `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` set as
-environment variables on the host (Render, Railway, Fly.io, ...). Do not commit `.env`.
+
+The repository root contains `render.yaml` for a Render Web Service using `backend/Dockerfile`. After pushing the current code to GitHub:
+
+1. Sign in to Render, choose **New → Blueprint**, connect this GitHub repository, and select `render.yaml`.
+2. Enter `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_SECRET_KEY`, and `GEMINI_KEY_ENCRYPTION_KEY` when prompted. Generate the encryption key with the Python command above and keep it unchanged on future deploys.
+3. The Docker image includes `gemini_keys.json`, so no Gemini key setting is needed on Render. If you later add an override at **Environment → Secret Files** as `gemini_keys.json`, the backend uses that file instead. On Render Free, runtime file edits disappear after restart; migration 005 preserves disabled status in Supabase. To re-enable a shared key, set `disabled` to `false` in the active JSON file, set the matching `gemini_key_state.disabled` row to `false` in Supabase, and redeploy.
+4. After deployment, open `https://<service>.onrender.com/health` and check for `{"success":true,"data":{"status":"ok"}}`.
+5. Set that HTTPS origin (without `/api/v1` or `/health`) as the frontend's `EXPO_PUBLIC_API_URL` in the EAS `preview` environment, then build the APK as described in `frontend/README.md`.
+
+The free Render service sleeps after inactivity, so the first request can take about a minute. Supabase stores the persistent data; the container does not need a persistent disk. Keep the Render service and Supabase project available during grading.

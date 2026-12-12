@@ -15,7 +15,9 @@ def to_category(row: dict) -> dict:
     return {
         "id": row["id"],
         "name_vi": row.get("name_vi"),
-        "name_en": row.get("name_en"),
+        "name_en": row.get("name_en") or row.get("name_vi"),
+        "arasaac_id": row.get("arasaac_id"),
+        "image_url": row.get("image_url"),
         "is_builtin": row.get("owner_id") is None,
         "sort_order": row.get("sort_order", 0),
     }

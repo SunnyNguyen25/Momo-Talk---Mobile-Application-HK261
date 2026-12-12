@@ -22,7 +22,7 @@ create table public.profiles (
   email         text,
   full_name     text check (char_length(full_name) <= 100),
   avatar_path   text,                                    -- path in "personal" bucket
-  language      text not null default 'vi' check (language in ('vi', 'en')),
+  language      text not null default 'en' check (language in ('vi', 'en')),
   grid_columns  smallint not null default 4 check (grid_columns in (3, 4, 6)),  -- Settings screen
   created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now()

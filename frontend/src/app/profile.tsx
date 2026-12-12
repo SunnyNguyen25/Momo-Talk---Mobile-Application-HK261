@@ -2,12 +2,12 @@ import { AppBackground } from '@/components/app-background';
 import { BottomBar } from '@/components/bottom-bar';
 import { PageTitle, PrimaryButton } from '@/components/momotalk-ui';
 import { useUi } from '@/store/ui-context';
-import { errorMessage, updateMe, uploadAvatar } from '@/services/api';
+import { deleteGeminiKey, errorMessage, getGeminiKeyStatus, saveGeminiKey, updateMe, uploadAvatar, type GeminiKeyStatus } from '@/services/api';
 import { notify } from '@/services/notify';
 import { supabase } from '@/services/supabase';
-import { router } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import * as ImagePicker from 'expo-image-picker';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
     Image,
     Pressable,
@@ -30,6 +30,49 @@ export default function Profile() {
   const { name, setName, role, email, avatarUrl, setAvatarUrl } = useUi();
   const [draft, setDraft] = useState<string | null>(null);
   const draftName = draft ?? name;
+  const [geminiKey, setGeminiKey] = useState('');
+  const [keyStatus, setKeyStatus] = useState<GeminiKeyStatus | null>(null);
+  const [keyError, setKeyError] = useState('');
+  const [keyBusy, setKeyBusy] = useState(false);
+
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    getGeminiKeyStatus()
+      .then((status) => { if (active) { setKeyStatus(status); setKeyError(''); } })
+      .catch(() => { if (active) setKeyError('Could not check key status.'); });
+    return () => { active = false; };
+  }, []));
+
+  const saveKey = async () => {
+    const value = geminiKey.trim();
+    if (value.length < 8) { setKeyError('Enter a valid Gemini API key.'); return; }
+    setKeyBusy(true);
+    try {
+      setKeyStatus(await saveGeminiKey(value));
+      setGeminiKey('');
+      setKeyError('');
+    } catch {
+      setKeyError('Could not save this key. Please try again.');
+    } finally { setKeyBusy(false); }
+  };
+
+  const removeKey = async () => {
+    setKeyBusy(true);
+    try {
+      setKeyStatus(await deleteGeminiKey());
+      setGeminiKey('');
+      setKeyError('');
+    } catch {
+      setKeyError('Could not remove this key. Please try again.');
+    } finally { setKeyBusy(false); }
+  };
+
+  const keyMessage = !keyStatus ? 'Checking key status...' : keyStatus.disabled
+    ? keyStatus.reason === 'RateLimitError'
+      ? 'This key reached its quota. Enter a new Gemini API key.'
+      : 'This key failed authentication or access. Enter a new Gemini API key.'
+    : keyStatus?.configured ? 'Key saved to your account. AI checks it when suggesting a sentence.'
+    : 'No Gemini key saved. Shared keys will be used.';
 
   const save = async () => {
     try {
@@ -77,6 +120,7 @@ export default function Profile() {
           style={s.form}
           contentContainerStyle={s.formContent}
           showsVerticalScrollIndicator={false}
+          keyboardShouldPersistTaps="handled"
         >
           <View style={s.fields}>
             <View style={s.field}>
@@ -102,6 +146,33 @@ export default function Profile() {
             <View style={s.field}>
               <Text style={s.label}>Password</Text>
               <TextInput style={s.input} value="••••••••••" editable={false} />
+            </View>
+
+            <View style={s.field}>
+              <Text style={s.label}>Gemini API key</Text>
+              <TextInput
+                style={s.input}
+                value={geminiKey}
+                onChangeText={(value) => { setGeminiKey(value); setKeyError(''); }}
+                placeholder="Enter a new key"
+                placeholderTextColor="#b9839c"
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                autoComplete="off"
+                accessibilityLabel="Gemini API key"
+              />
+              <Text style={[s.keyStatus, (keyStatus?.disabled || keyError) && s.keyError]} accessibilityLiveRegion="polite">
+                {keyError || keyMessage}
+              </Text>
+              <View style={s.keyActions}>
+                <Pressable accessibilityRole="button" disabled={keyBusy || !geminiKey.trim()} onPress={saveKey} style={[s.keyButton, (keyBusy || !geminiKey.trim()) && s.keyButtonDisabled]}>
+                  <Text style={s.keyButtonText}>{keyBusy ? 'SAVING...' : 'SAVE KEY'}</Text>
+                </Pressable>
+                {keyStatus?.configured && <Pressable accessibilityRole="button" disabled={keyBusy} onPress={removeKey} style={[s.keyButton, s.removeKeyButton, keyBusy && s.keyButtonDisabled]}>
+                  <Text style={s.keyButtonText}>REMOVE</Text>
+                </Pressable>}
+              </View>
             </View>
           </View>
 
@@ -159,4 +230,11 @@ const s = StyleSheet.create({
     letterSpacing: 0.8,
   },
   buttonSpace: { height: FORM_SPACING.betweenButtons },
+  keyStatus: { color: '#fff', fontFamily: 'Nunito_600SemiBold', fontSize: 13, lineHeight: 18 },
+  keyError: { color: '#7a193f', backgroundColor: '#ffe0e9', borderRadius: 8, padding: 8 },
+  keyActions: { flexDirection: 'row', gap: 10, marginTop: 3 },
+  keyButton: { minHeight: 38, borderRadius: 11, paddingHorizontal: 17, justifyContent: 'center', backgroundColor: '#f94995' },
+  removeKeyButton: { backgroundColor: '#9d6b83' },
+  keyButtonDisabled: { opacity: 0.5 },
+  keyButtonText: { color: '#fff', fontFamily: 'Nunito_800ExtraBold', fontSize: 13 },
 });

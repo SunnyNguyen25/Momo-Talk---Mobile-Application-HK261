@@ -1,0 +1,16 @@
+services:
+  - type: web
+    name: momotalk-hk261-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    healthCheckPath: /health
+    envVars:
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_SECRET_KEY
+        sync: false
+      - key: GEMINI_KEY_ENCRYPTION_KEY
+        sync: false

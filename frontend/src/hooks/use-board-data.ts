@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { notify } from '@/services/notify';
 import { errorMessage, listCards, listCategories, type Card, type Category, type Language } from '@/services/api';
 
-// Show the Vietnamese or English text, whichever the profile language asks for (falls back to the other).
+// The English-only app prefers the database's English label and keeps existing labels as fallback.
 export const pickText = (vi: string | null | undefined, en: string | null | undefined, lang: Language) => (lang === 'vi' ? vi || en : en || vi) ?? '';
 export const cardSource = (card: Card) => ({ uri: card.image_url ?? undefined });
 

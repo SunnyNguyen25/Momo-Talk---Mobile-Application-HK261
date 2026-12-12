@@ -1,13 +1,19 @@
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Request, UploadFile
+from pydantic import BaseModel, Field, SecretStr
 
 from ..config import Settings, get_settings
 from ..deps import CurrentUser, get_current_user, get_db
 from ..errors import AppError, ok
 from ..schemas import ProfileUpdate
 from ..services.uploads import read_image, store_personal_image
+from ..services.user_gemini_keys import UserGeminiKeys
 from ..supabase import SupabaseUser
 
 router = APIRouter(prefix="/me", tags=["profile"])
+
+
+class GeminiKeyInput(BaseModel):
+    api_key: SecretStr = Field(min_length=8, max_length=512)
 
 
 async def _profile_out(db: SupabaseUser, row: dict) -> dict:
@@ -69,3 +75,30 @@ async def upload_avatar(
     if old:
         await db.remove("personal", [old])
     return ok(await _profile_out(db, rows[0]))
+
+
+@router.get("/gemini-key")
+async def get_gemini_key_status(
+    request: Request, user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
+):
+    return ok(await UserGeminiKeys(request.app.state.http, settings, user.token).status(user.id))
+
+
+@router.put("/gemini-key")
+async def save_gemini_key(
+    body: GeminiKeyInput, request: Request,
+    user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
+):
+    value = body.api_key.get_secret_value().strip()
+    if len(value) < 8:
+        raise AppError(422, "VALIDATION_ERROR", "Gemini API key is too short.")
+    await UserGeminiKeys(request.app.state.http, settings, user.token).save(user.id, value)
+    return ok({"configured": True, "disabled": False, "reason": None})
+
+
+@router.delete("/gemini-key")
+async def delete_gemini_key(
+    request: Request, user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
+):
+    await UserGeminiKeys(request.app.state.http, settings, user.token).remove(user.id)
+    return ok({"configured": False, "disabled": False, "reason": None})

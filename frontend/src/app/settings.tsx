@@ -42,7 +42,9 @@ export default function Settings() {
   return <AppBackground>
     <SafeAreaView edges={['top', 'left', 'right']} style={s.safe}>
       <PageTitle title="Settings" heroHeight={93} dividerHeight={17}><Text style={s.heading}>Choose Card Grid Size</Text></PageTitle>
-      <ScrollView contentContainerStyle={[s.content, { gap }]} showsVerticalScrollIndicator={false}>{choices.map(choice => <Pressable accessibilityRole="button" accessibilityLabel={`${choice.label} card grid`} accessibilityState={{ selected: gridSize === choice.size }} key={choice.size} onPress={() => choose(choice.size)} style={({ pressed }) => [s.choice, { width: previewWidth, height: previewHeight }, pressed && s.choicePressed]}><GridPreview columns={choice.columns} rows={choice.rows} selected={gridSize === choice.size} scale={scale}/></Pressable>)}</ScrollView>
+      <ScrollView contentContainerStyle={[s.content, { gap }]} showsVerticalScrollIndicator={false} keyboardShouldPersistTaps="handled">
+        {choices.map(choice => <Pressable accessibilityRole="button" accessibilityLabel={`${choice.label} card grid`} accessibilityState={{ selected: gridSize === choice.size }} key={choice.size} onPress={() => choose(choice.size)} style={({ pressed }) => [s.choice, { width: previewWidth, height: previewHeight }, pressed && s.choicePressed]}><GridPreview columns={choice.columns} rows={choice.rows} selected={gridSize === choice.size} scale={scale}/></Pressable>)}
+      </ScrollView>
     </SafeAreaView>
     <BottomBar active="settings" mode={role === 'Child' ? 'child' : 'parent'} onKeyboardPress={() => router.replace({ pathname: '/board', params: { mode: 'keyboard' } })} />
   </AppBackground>;

@@ -1,0 +1,28 @@
+{
+  "keys": [
+    {
+      "id": "key-01",
+      "project_id": "gen-lang-client-0056154481",
+      "api_key": "AQ.Ab8RN6KlqHwlRGAo2LGFiMYlvjAx9wKs7NJ0Ia9oEs6-8DEfPQ",
+      "disabled": false
+    },
+    {
+      "id": "key-02",
+      "project_id": "gen-lang-client-0465739701",
+      "api_key": "AQ.Ab8RN6IL6KlapkmcGGh9RFsDRx5SdvuoaF6vqj_x9WpRkqe45A",
+      "disabled": false
+    },
+    {
+      "id": "key-03",
+      "project_id": "gen-lang-client-0453855019",
+      "api_key": "AQ.Ab8RN6LOqS7P8NQBoql4TNPfcIuqqV36uEi0Du-ecceSyKBElg",
+      "disabled": false
+    },
+    {
+      "id": "key-04",
+      "project_id": "gen-lang-client-0685103373",
+      "api_key": "AQ.Ab8RN6LkITj85bsYeGqtVvG0E9ainxgYM1-jM_gmgj-jnx2aJA",
+      "disabled": false
+    }
+  ]
+}

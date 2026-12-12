@@ -7,12 +7,12 @@ type Ui = { gridSize: GridSize; setGridSize: (size: GridSize) => void; name: str
 const Context = createContext<Ui | undefined>(undefined);
 export function UiProvider({ children }: PropsWithChildren) {
   const [gridSize,setGridSize]=useState<GridSize>(4); const [name,setName]=useState(''); const [role,setRole]=useState<AppRole>('Parent');
-  const [email,setEmail]=useState(''); const [avatarUrl,setAvatarUrl]=useState<string|null>(null); const [language,setLanguage]=useState<Language>('vi');
+  const [email,setEmail]=useState(''); const [avatarUrl,setAvatarUrl]=useState<string|null>(null); const language: Language = 'en';
   useEffect(()=>{
-    const apply=(me:Profile)=>{setName(me.full_name??'');setEmail(me.email??'');setAvatarUrl(me.avatar_url);setLanguage(me.language);setGridSize(me.grid_columns);};
+    const apply=(me:Profile)=>{setName(me.full_name??'');setEmail(me.email??'');setAvatarUrl(me.avatar_url);setGridSize(me.grid_columns);};
     const { data:{subscription} }=supabase.auth.onAuthStateChange((event,session)=>{
       if(session&&(event==='SIGNED_IN'||event==='INITIAL_SESSION')) setTimeout(()=>{getMe().then(apply).catch(()=>undefined);},0); // load the profile once a session exists
-      if(event==='SIGNED_OUT'){setName('');setEmail('');setAvatarUrl(null);setLanguage('vi');setGridSize(4);setRole('Parent');}
+      if(event==='SIGNED_OUT'){setName('');setEmail('');setAvatarUrl(null);setGridSize(4);setRole('Parent');}
     });
     return ()=>subscription.unsubscribe();
   },[]);

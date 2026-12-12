@@ -20,7 +20,7 @@ function apiBaseUrl() {
 
 export type Language = 'vi' | 'en';
 export type Profile = { id: string; email: string | null; full_name: string | null; avatar_url: string | null; language: Language; grid_columns: 3 | 4 | 6 };
-export type Category = { id: string; name_vi: string | null; name_en: string | null; is_builtin: boolean; sort_order: number };
+export type Category = { id: string; name_vi: string | null; name_en: string | null; arasaac_id: number | null; image_url: string | null; is_builtin: boolean; sort_order: number };
 export type Card = { id: string; is_builtin: boolean; category_id: string | null; label_vi: string; label_en: string; word_type: string; image_source: string | null; image_url: string | null; sort_order: number; is_hidden: boolean };
 export type ImageSuggestion = { arasaac_id: number; keywords: string[]; image_url: string; language: string };
 export type PickedImage = { uri: string; mimeType?: string | null; fileName?: string | null };
@@ -63,10 +63,15 @@ async function imageForm(img: PickedImage) {
 
 export const getMe = () => request<Profile>('GET', '/me');
 export const updateMe = (changes: { full_name?: string; language?: Language; grid_columns?: 3 | 4 | 6 }) => request<Profile>('PATCH', '/me', { json: changes });
+export type GeminiKeyStatus = { configured: boolean; disabled: boolean; reason: string | null };
+export const getGeminiKeyStatus = () => request<GeminiKeyStatus>('GET', '/me/gemini-key');
+export const saveGeminiKey = (apiKey: string) => request<GeminiKeyStatus>('PUT', '/me/gemini-key', { json: { api_key: apiKey } });
+export const deleteGeminiKey = () => request<GeminiKeyStatus>('DELETE', '/me/gemini-key');
 export const uploadAvatar = async (img: PickedImage) => request<Profile>('PUT', '/me/avatar', { form: await imageForm(img) });
 
 export const listCategories = async () => (await request<{ categories: Category[] }>('GET', '/categories')).categories;
 export const createCategory = (body: { name_vi?: string; name_en?: string }) => request<Category>('POST', '/categories', { json: body });
+export const deleteCategory = (id: string) => request<{ deleted: boolean }>('DELETE', `/categories/${id}`);
 
 export const listCards = async (o: { categoryId?: string | null; q?: string; limit?: number } = {}) =>
   (await request<{ cards: Card[] }>('GET', '/cards', { query: { category_id: o.categoryId, q: o.q, limit: o.limit ?? 200 } })).cards;

@@ -9,6 +9,8 @@ import respx
 from fastapi.testclient import TestClient
 
 from app.main import create_app
+from app.config import get_settings
+from app.services.gemini_keys import GeminiKeyPool
 
 SB = "https://test.supabase.co"
 USER_ID = "11111111-1111-1111-1111-111111111111"
@@ -25,9 +27,11 @@ def _auth(request: httpx.Request):
 
 
 @pytest.fixture
-def api():
+def api(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "gemini_key_encryption_key", None)
     with respx.mock(assert_all_called=False) as mock:
         mock.get(f"{SB}/auth/v1/user").mock(side_effect=_auth)
         with TestClient(create_app()) as client:
+            client.app.state.gemini_keys = GeminiKeyPool(tmp_path / "no-keys.json")
             client.mock = mock
             yield client

@@ -11,7 +11,7 @@ import { FilterLabel } from '@/components/filter-label';
 import { useElasticGrid } from '@/hooks/use-elastic-grid';
 import { cardSource, pickText, useCards, useCategories } from '@/hooks/use-board-data';
 import { notify } from '@/services/notify';
-import { createCard, createCategory, deleteCard, errorMessage, listCards, suggestCards, suggestImages, uploadCardImage, type Card, type Category, type ImageSuggestion, type PickedImage } from '@/services/api';
+import { createCard, createCategory, deleteCard, deleteCategory, errorMessage, listCards, suggestCards, suggestImages, uploadCardImage, type Card, type Category, type ImageSuggestion, type PickedImage } from '@/services/api';
 import { useUi } from '@/store/ui-context';
 
 const filterImages:Record<string,ImageSourcePropType>={breakfast:require('@/assets/figma/child-board/filters/breakfast.png'),dinner:require('@/assets/figma/child-board/filters/dinner.png'),vacation:require('@/assets/figma/child-board/filters/vacation.png')};
@@ -27,6 +27,9 @@ const filterImageNames: Record<string, string> = {
   'kỳ nghỉ': 'vacation',
 };
 function filterImageFor(category: Category): ImageSourcePropType | undefined {
+  const names = [category.name_vi, category.name_en].filter((name): name is string => !!name);
+  if (names.some((name) => /^(?:(?:ví dụ|vi du|example|category|danh mục)\s*)?\d+$/i.test(name.normalize('NFC').trim()))) return undefined;
+  if (category.image_url) return { uri: category.image_url };
   for (const name of [category.name_en, category.name_vi]) {
     const normalized = name?.normalize('NFC').trim().toLocaleLowerCase().replace(/\s+/g, ' ');
     if (normalized && filterImageNames[normalized]) return filterImages[filterImageNames[normalized]];
@@ -35,12 +38,35 @@ function filterImageFor(category: Category): ImageSourcePropType | undefined {
 }
 function CardImage({card,style}:{card:Card;style:any}){return card.image_url?<Image source={cardSource(card)} style={style}/>:<View style={[style,{alignItems:'center',justifyContent:'center'}]}><MaterialIcons name="image" size={36} color="#f7659c" style={{opacity:.5}}/></View>}
 function ListStatus({loading,failed,empty,onRetry}:{loading:boolean;failed:boolean;empty:boolean;onRetry:()=>void}){const text={color:'#fff',fontFamily:'Nunito_800ExtraBold',fontSize:14,textAlign:'center' as const,textShadowColor:'#f55c97',textShadowRadius:3};if(loading&&empty)return <View style={{width:'100%',paddingVertical:28,alignItems:'center'}}><ActivityIndicator color="#fff"/></View>;if(failed)return <Pressable accessibilityRole="button" onPress={onRetry} style={{width:'100%',paddingVertical:28}}><Text style={text}>Could not load the cards. Tap to try again.</Text></Pressable>;if(empty&&!loading)return <View style={{width:'100%',paddingVertical:28}}><Text style={text}>No cards in this category yet.</Text></View>;return null}
-function speakText(text: string, language: 'vi' | 'en') {
+let englishVoicePromise: Promise<string | null> | null = null;
+let speechRequest = 0;
+function getEnglishVoice() {
+  englishVoicePromise ??= Speech.getAvailableVoicesAsync().then((voices) => {
+    const english = voices
+      .filter((voice) => /^en($|-)/.test(voice.language.replace('_', '-').toLowerCase()))
+      .sort((a, b) => Number(b.language.replace('_', '-').toLowerCase() === 'en-us') - Number(a.language.replace('_', '-').toLowerCase() === 'en-us'));
+    if (!english.length) englishVoicePromise = null;
+    return english[0]?.identifier ?? null;
+  }).catch(() => { englishVoicePromise = null; return null; });
+  return englishVoicePromise;
+}
+async function speakText(text: string) {
   const value = text.trim();
   if (!value) return;
-  void Speech.stop().finally(() => {
-    Speech.speak(value, { language: language === 'vi' ? 'vi-VN' : 'en-US', rate: 0.82 });
-  });
+  const request = ++speechRequest;
+  try {
+    await Speech.stop();
+    const voice = await getEnglishVoice();
+    if (request !== speechRequest) return;
+    if (!voice) {
+      notify('English voice unavailable', 'Install an English text-to-speech voice on this device.');
+      return;
+    }
+    Speech.speak(value, { language: 'en-US', voice, rate: 0.95,
+      onError: () => notify('Speech unavailable', 'Check the device English text-to-speech voice.') });
+  } catch {
+    notify('Speech unavailable', 'Check the device text-to-speech settings.');
+  }
 }
 function cardRows<T>(items: readonly T[], columns: number): T[][] {
   return Array.from({ length: Math.ceil(items.length / columns) }, (_, index) =>
@@ -88,7 +114,7 @@ function Filters({ categories, value, onChange, parent }: {
               ]}
             >
               {image ? (
-                <Image source={image} style={parent ? p.filterImage : s.filterImage} />
+                <Image source={image} style={[parent ? p.filterImage : s.filterImage, category.image_url && { resizeMode: 'contain', backgroundColor: '#fff0e5' }]} />
               ) : null}
               <View
                 pointerEvents="none"
@@ -125,6 +151,7 @@ function ParentBoard() {
   const [filter, setFilter] = useState<string | null>(null);
   const { categories, reload: reloadCategories } = useCategories();
   const { cards: visible, reload: reloadCards, loading, failed } = useCards(filter);
+  const selectedCategory = categories.find((category) => category.id === filter);
   const gridGap = gridWidth * 0.025;
   const cardSize = (gridWidth * 0.92 - gridGap * (gridSize - 1)) / gridSize;
   const denseGrid = gridSize === 6;
@@ -135,6 +162,18 @@ function ParentBoard() {
   const confirmDelete = async () => {
     if (deleting) return;
     setDeleting(true);
+    if (!selected.length && selectedCategory) {
+      try {
+        await deleteCategory(selectedCategory.id);
+        setFilter(null);
+        reloadCategories();
+        reloadCards();
+        setDeleteConfirmOpen(false);
+      } catch (error) {
+        notify('Could not delete category', errorMessage(error));
+      } finally { setDeleting(false); }
+      return;
+    }
     const results = await Promise.allSettled(selected.map((id) => deleteCard(id)));
     const deletedIds = new Set(selected.filter((_, index) => results[index].status === 'fulfilled'));
     const failed = results.find((result) => result.status === 'rejected');
@@ -163,11 +202,15 @@ function ParentBoard() {
               </Pressable>
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Delete selected cards"
+                accessibilityLabel="Delete selected cards or category"
                 onPress={() => {
                   setMenuOpen(false);
-                  if (!selected.length) {
-                    notify('Delete cards', 'Hold a card to select it first.');
+                  if (!selected.length && !selectedCategory) {
+                    notify('Delete', 'Hold a card or choose a category first.');
+                    return;
+                  }
+                  if (!selected.length && selectedCategory?.is_builtin) {
+                    notify('Cannot delete category', 'Built-in categories cannot be deleted.');
                     return;
                   }
                   setDeleteConfirmOpen(true);
@@ -246,8 +289,8 @@ function ParentBoard() {
       <Modal visible={deleteConfirmOpen} transparent animationType="fade" onRequestClose={() => { if (!deleting) setDeleteConfirmOpen(false); }}>
         <View style={p.deleteBackdrop}>
           <View style={p.deleteDialog}>
-            <Text style={p.deleteTitle}>Delete {selected.length} {selected.length === 1 ? 'card' : 'cards'}?</Text>
-            <Text style={p.deleteMessage}>The selected cards will be removed from your account.</Text>
+            <Text style={p.deleteTitle}>{selected.length ? `Delete ${selected.length} ${selected.length === 1 ? 'card' : 'cards'}?` : `Delete ${selectedCategory ? pickText(selectedCategory.name_vi, selectedCategory.name_en, language) : 'category'}?`}</Text>
+            <Text style={p.deleteMessage}>{selected.length ? 'The selected cards will be removed from your account.' : 'The category will be removed. Its cards will stay in your account without a category.'}</Text>
             <View style={p.deleteActions}>
               <Pressable accessibilityRole="button" disabled={deleting} onPress={() => setDeleteConfirmOpen(false)} style={p.deleteCancel}>
                 <Text style={p.deleteCancelText}>CANCEL</Text>
@@ -320,7 +363,7 @@ function ChildBoard() {
   if (keyboardMode) return <ChildKeyboard onClose={() => setKeyboardMode(false)} />;
   const latest = selected[selected.length - 1];
   const pick = (card: Card) => {
-    speakText(pickText(card.label_vi, card.label_en, language), language);
+    speakText(pickText(card.label_vi, card.label_en, language));
     setAiRows([]);
     setAiStatus('empty');
     setSelected((words) => [...words, card]);
@@ -360,7 +403,7 @@ function ChildBoard() {
             accessibilityRole="button"
             accessibilityLabel="Speak selected sentence"
             disabled={!selected.length}
-            onPress={() => speakText(selected.map((card) => pickText(card.label_vi, card.label_en, language)).join(' '), language)}
+            onPress={() => speakText(selected.map((card) => pickText(card.label_vi, card.label_en, language)).join(' '))}
             style={[s.send, !selected.length && s.sendDisabled]}
           >
             <Text style={s.sendText}>→</Text>
@@ -369,7 +412,7 @@ function ChildBoard() {
         {latest && aiRows.length ? (
           <View style={s.aiPanel}>
             {aiRows.map((row, index) => (
-              <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Use sentence ${row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')}`} onPress={() => { setSelected(row); setAiRows([]); speakText(row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' '), language); }} style={s.aiRow}>
+              <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Use sentence ${row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')}`} onPress={() => { setSelected(row); setAiRows([]); speakText(row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')); }} style={s.aiRow}>
                 {row.map((card) => (
                   <View style={[s.aiCard, { width: suggestionCardWidth }]} key={card.id}>
                     <CardImage card={card} style={s.aiImage} />
@@ -476,7 +519,7 @@ function ChildKeyboard({ onClose }: { onClose(): void }) {
       const previous = text.replace(/[^\s]+$/, '').trimEnd();
       return `${previous} ${previous ? lowerLabel(card) : labelOf(card)} `.trimStart();
     });
-    speakText(labelOf(card), language);
+    speakText(labelOf(card));
   };
   const editText = (text: string) => { setTyped(text); setChosen([]); setAiRows([]); setAiStatus('empty'); };
   return <AppBackground><SafeAreaView style={s.keyboardSafe}>
@@ -486,10 +529,10 @@ function ChildKeyboard({ onClose }: { onClose(): void }) {
       <View style={s.keyboardSentence}>
         <TextInput value={typed} onChangeText={editText} multiline autoCapitalize="none" placeholder="Type your idea" placeholderTextColor="#f76ea2" autoFocus style={s.keyboardField} />
       </View>
-      <Pressable accessibilityRole="button" accessibilityLabel="Speak typed sentence" onPress={() => speakText(typed, language)} style={s.send}><Text style={s.sendText}>→</Text></Pressable>
+      <Pressable accessibilityRole="button" accessibilityLabel="Speak typed sentence" onPress={() => speakText(typed)} style={s.send}><Text style={s.sendText}>→</Text></Pressable>
     </View>
     <View style={s.keyboardAiRows} accessibilityLabel="AI sentence suggestions">{(chosenKey || typed.trim() ? aiRows.slice(0, 2) : []).map((row, rowIndex) =>
-      <Pressable key={rowIndex} accessibilityRole="button" accessibilityLabel={`Use sentence ${sentenceOf(row)}`} onPress={() => { const sentence = sentenceOf(row); setChosen(row); setTyped(`${sentence} `); setAiRows([]); speakText(sentence, language); }} style={s.keyboardAiRow}>{row.map((card) =>
+      <Pressable key={rowIndex} accessibilityRole="button" accessibilityLabel={`Use sentence ${sentenceOf(row)}`} onPress={() => { const sentence = sentenceOf(row); setChosen(row); setTyped(`${sentence} `); setAiRows([]); speakText(sentence); }} style={s.keyboardAiRow}>{row.map((card) =>
         <View key={card.id} style={[s.keyboardAiCard, { width: Math.min(64, (width - 52 - (row.length - 1) * 8) / row.length) }]}>
           <CardImage card={card} style={s.keyboardAiImage} /><Text style={s.keyboardAiText} numberOfLines={2}>{labelOf(card)}</Text>
         </View>)}</Pressable>)}

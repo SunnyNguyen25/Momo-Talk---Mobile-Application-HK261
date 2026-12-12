@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from .config import get_settings
 from .errors import ok, register_error_handlers
 from .routers import cards, categories, images, me, suggestions
+from .services.gemini_keys import GeminiKeyPool
 
 
 @asynccontextmanager
@@ -15,7 +16,8 @@ async def lifespan(app: FastAPI):
     app.state.http = httpx.AsyncClient(timeout=settings.http_timeout_seconds)
     app.state.auth_cache = {}
     app.state.suggestion_cache = {}
-    app.state.gemini_cooldown_until = 0.0
+    app.state.gemini_keys = GeminiKeyPool()
+    await app.state.gemini_keys.sync_disabled(app.state.http, settings)
     yield
     await app.state.http.aclose()
 
