@@ -74,6 +74,9 @@ export type SentenceSuggestions = { rows: Card[][]; status?: 'ok' | 'empty' | 'r
 export const suggestCards = (body: { selected_ids?: string[]; language: Language; query?: string }, signal?: AbortSignal) =>
   request<SentenceSuggestions>('POST', '/suggestions', { json: body, signal });
 export const createCard = (body: { label_vi?: string; label_en?: string; category_id?: string; arasaac_id?: number }) => request<Card>('POST', '/cards', { json: body });
+export const updateCard = (id: string, changes: { label_vi?: string; label_en?: string; category_id?: string | null; arasaac_id?: number }) => request<Card>('PATCH', `/cards/${id}`, { json: changes });
+export const updateCategory = (id: string, changes: { name_vi?: string; name_en?: string }) => request<Category>('PATCH', `/categories/${id}`, { json: changes });
+export const deleteCategory = (id: string) => request<{ deleted: boolean }>('DELETE', `/categories/${id}`);
 export const deleteCard = (id: string) => request<{ deleted: boolean }>('DELETE', `/cards/${id}`);
 export const uploadCardImage = async (id: string, img: PickedImage) => request<Card>('PUT', `/cards/${id}/image`, { form: await imageForm(img) });
 

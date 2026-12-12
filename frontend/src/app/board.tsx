@@ -11,7 +11,7 @@ import { FilterLabel } from '@/components/filter-label';
 import { useElasticGrid } from '@/hooks/use-elastic-grid';
 import { cardSource, pickText, useCards, useCategories } from '@/hooks/use-board-data';
 import { notify } from '@/services/notify';
-import { createCard, createCategory, deleteCard, errorMessage, listCards, suggestCards, suggestImages, uploadCardImage, type Card, type Category, type ImageSuggestion, type PickedImage } from '@/services/api';
+import { createCard, createCategory, deleteCard, deleteCategory, errorMessage, listCards, suggestCards, suggestImages, updateCard, updateCategory, uploadCardImage, type Card, type Category, type ImageSuggestion, type PickedImage } from '@/services/api';
 import { useUi } from '@/store/ui-context';
 
 const filterImages:Record<string,ImageSourcePropType>={breakfast:require('@/assets/figma/child-board/filters/breakfast.png'),dinner:require('@/assets/figma/child-board/filters/dinner.png'),vacation:require('@/assets/figma/child-board/filters/vacation.png')};
@@ -48,11 +48,12 @@ function cardRows<T>(items: readonly T[], columns: number): T[][] {
   );
 }
 
-function Filters({ categories, value, onChange, parent }: {
+function Filters({ categories, value, onChange, parent, onLongPress }: {
   categories: Category[];
   value: string | null;
   onChange: (id: string | null) => void;
   parent: boolean;
+  onLongPress?: (category: Category) => void;
 }) {
   const { language } = useUi();
   const [width, setWidth] = useState(0);
@@ -81,6 +82,7 @@ function Filters({ categories, value, onChange, parent }: {
               accessibilityRole="button"
               accessibilityState={{ selected }}
               onPress={() => onChange(selected ? null : category.id)}
+              onLongPress={onLongPress ? () => onLongPress(category) : undefined}
               style={[
                 parent ? p.filter : s.filter,
                 { width: itemWidth, flex: 0, backgroundColor: image ? undefined : '#f76ea2' },
@@ -119,6 +121,10 @@ function ParentBoard() {
   const [addPressed, setAddPressed] = useState(false);
   const [addCardOpen, setAddCardOpen] = useState(false);
   const [addCategoryOpen, setAddCategoryOpen] = useState(false);
+  const [editCard, setEditCard] = useState<Card | null>(null);
+  const [editCategory, setEditCategory] = useState<Category | null>(null);
+  const [categoryToDelete, setCategoryToDelete] = useState<Category | null>(null);
+  const [deletingCategory, setDeletingCategory] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -143,6 +149,22 @@ function ParentBoard() {
     setDeleting(false);
     if (deletedIds.size) reloadCards();
     if (failed?.status === 'rejected') notify('Could not delete all cards', errorMessage(failed.reason));
+  };
+
+  const confirmDeleteCategory = async () => {
+    if (!categoryToDelete || deletingCategory) return;
+    setDeletingCategory(true);
+    try {
+      await deleteCategory(categoryToDelete.id);
+      if (filter === categoryToDelete.id) setFilter(null);
+      setCategoryToDelete(null);
+      reloadCategories();
+      reloadCards();
+    } catch (error) {
+      notify('Could not delete category', errorMessage(error));
+    } finally {
+      setDeletingCategory(false);
+    }
   };
 
   return (
@@ -190,8 +212,17 @@ function ParentBoard() {
           </SafeAreaView>
         </View>
         <SafeAreaView edges={['left', 'right']} style={p.board}>
-          <View style={p.hint}><Text style={p.hintText}>Hold the cards or groups to select them</Text></View>
-          <Filters categories={categories} value={filter} onChange={setFilter} parent />
+          <View style={p.hint}><Text style={p.hintText}>Tap a card to edit · Hold a card or group</Text></View>
+          <Filters
+            categories={categories}
+            value={filter}
+            onChange={setFilter}
+            parent
+            onLongPress={(category) => {
+              if (category.is_builtin) notify('Built-in category', 'Built-in categories cannot be edited or deleted.');
+              else setEditCategory(category);
+            }}
+          />
           <Animated.ScrollView
             style={[p.gridViewport, { transform: [{ translateY: gridBounce.translateY }] }]}
             {...(!canScroll ? gridBounce.panHandlers : {})}
@@ -223,7 +254,14 @@ function ParentBoard() {
                         }
                         toggleSelection(card.id);
                       }}
-                      onPress={() => undefined}
+                      onPress={() => {
+                        if (selected.length) {
+                          if (!card.is_builtin) toggleSelection(card.id);
+                          return;
+                        }
+                        if (card.is_builtin) notify('Built-in card', 'Built-in cards cannot be edited.');
+                        else setEditCard(card);
+                      }}
                       style={[p.card, { width: cardSize }, selected.includes(card.id) && p.cardSelected]}
                     >
                       <CardImage card={card} style={[p.symbol, denseGrid && p.symbolDense]} />
@@ -261,21 +299,49 @@ function ParentBoard() {
       </Modal>
       <AddCardModal visible={addCardOpen} categories={categories} onClose={() => setAddCardOpen(false)} onCreated={reloadCards} />
       <AddCategoryModal visible={addCategoryOpen} onClose={() => setAddCategoryOpen(false)} onCreated={reloadCategories} />
+      {editCard && <AddCardModal key={editCard.id} visible card={editCard} categories={categories} onClose={() => setEditCard(null)} onCreated={reloadCards} />}
+      {editCategory && (
+        <AddCategoryModal
+          key={editCategory.id}
+          visible
+          category={editCategory}
+          onClose={() => setEditCategory(null)}
+          onCreated={() => { reloadCategories(); reloadCards(); }}
+          onDelete={() => { setCategoryToDelete(editCategory); setEditCategory(null); }}
+        />
+      )}
+      <Modal visible={!!categoryToDelete} transparent animationType="fade" onRequestClose={() => { if (!deletingCategory) setCategoryToDelete(null); }}>
+        <View style={p.deleteBackdrop}>
+          <View style={p.deleteDialog}>
+            <Text style={p.deleteTitle}>Delete this category?</Text>
+            <Text style={p.deleteMessage}>The category will be removed. Its cards are kept and become uncategorised.</Text>
+            <View style={p.deleteActions}>
+              <Pressable accessibilityRole="button" disabled={deletingCategory} onPress={() => setCategoryToDelete(null)} style={p.deleteCancel}>
+                <Text style={p.deleteCancelText}>CANCEL</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={deletingCategory} onPress={confirmDeleteCategory} style={p.deleteAccept}>
+                <Text style={p.deleteAcceptText}>{deletingCategory ? 'DELETING...' : 'DELETE'}</Text>
+              </Pressable>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </AppBackground>
   );
 }
 
 function PhotoPicker({uri,onPrev,onNext,onChoose}:{uri?:string|null;onPrev?:()=>void;onNext?:()=>void;onChoose?:()=>void}={}){return <View style={m.photoPicker}><Pressable accessibilityRole="button" accessibilityLabel="Previous photo" onPress={onPrev} style={m.photoArrowLeft}><MaterialIcons name="keyboard-arrow-left" size={47} color="#f7659c"/></Pressable><View style={m.photoPreview}>{uri?<Image source={{uri}} style={{width:'100%',height:'100%',resizeMode:'contain'}}/>:<MaterialIcons name="image" size={64} color="#f7659c"/>}</View><Pressable accessibilityRole="button" accessibilityLabel="Next photo" onPress={onNext} style={m.photoArrowRight}><MaterialIcons name="keyboard-arrow-right" size={47} color="#f7659c"/></Pressable><Pressable accessibilityRole="button" accessibilityLabel="Choose photo" onPress={onChoose} style={m.choosePhoto}><Text style={m.choosePhotoText}>Choose photo</Text></Pressable></View>}
-function AddCardModal({visible,categories,onClose,onCreated}:{visible:boolean;categories:Category[];onClose:()=>void;onCreated:()=>void}){const {language}=useUi();const [caption,setCaption]=useState('');const [categoryId,setCategoryId]=useState<string|null>(null);const [categoriesOpen,setCategoriesOpen]=useState(false);const [suggestions,setSuggestions]=useState<ImageSuggestion[]>([]);const [index,setIndex]=useState(0);const [photo,setPhoto]=useState<PickedImage|null>(null);const [busy,setBusy]=useState(false);
-  const list=caption.trim()?suggestions:[];const category=categories.find(c=>c.id===categoryId);const categoryName=category?pickText(category.name_vi,category.name_en,language):'';
+function AddCardModal({visible,categories,onClose,onCreated,card:editing}:{visible:boolean;categories:Category[];onClose:()=>void;onCreated:()=>void;card?:Card}){const {language}=useUi();const originalCaption=editing?pickText(editing.label_vi,editing.label_en,language):'';const [caption,setCaption]=useState(originalCaption);const [categoryId,setCategoryId]=useState<string|null>(editing?.category_id??null);const [categoriesOpen,setCategoriesOpen]=useState(false);const [suggestions,setSuggestions]=useState<ImageSuggestion[]>([]);const [index,setIndex]=useState(0);const [photo,setPhoto]=useState<PickedImage|null>(null);const [busy,setBusy]=useState(false);
+  const found=caption.trim()?suggestions:[];const list=[...(editing?.image_url?[{image_url:editing.image_url,arasaac_id:undefined as number|undefined}]:[]),...found];const category=categories.find(c=>c.id===categoryId);const categoryName=category?pickText(category.name_vi,category.name_en,language):'';
   useEffect(()=>{const q=caption.trim();if(!q)return;let cancelled=false;const timer=setTimeout(async()=>{try{const result=await suggestImages(q,language);if(!cancelled){setSuggestions(result);setIndex(0);}}catch{if(!cancelled)setSuggestions([]);}},500);return()=>{cancelled=true;clearTimeout(timer);};},[caption,language]);
   const step=(d:number)=>{setPhoto(null);setIndex(i=>list.length?(i+d+list.length)%list.length:0);};
   const choosePhoto=async()=>{const r=await ImagePicker.launchImageLibraryAsync({mediaTypes:['images'],allowsEditing:true,aspect:[1,1],quality:0.6});if(!r.canceled)setPhoto(r.assets[0]);};
-  const submit=async()=>{const text=caption.trim();if(!text){notify('Add new card','Please enter a caption.');return;}setBusy(true);let card:Card;try{card=await createCard({...(language==='vi'?{label_vi:text}:{label_en:text}),category_id:categoryId??undefined,arasaac_id:!photo&&list[index]?list[index].arasaac_id:undefined});}catch(e){setBusy(false);notify('Could not add card',errorMessage(e));return;}
+  const saveEdit=async()=>{const text=caption.trim();if(!editing)return;if(!text){notify('Edit card','Please enter a caption.');return;}const changes:Parameters<typeof updateCard>[1]={};if(text!==originalCaption)Object.assign(changes,language==='vi'?{label_vi:text}:{label_en:text});if(categoryId!==(editing.category_id??null))changes.category_id=categoryId;if(!photo&&list[index]?.arasaac_id)changes.arasaac_id=list[index].arasaac_id;if(!Object.keys(changes).length&&!photo){onClose();return;}setBusy(true);try{if(Object.keys(changes).length)await updateCard(editing.id,changes);if(photo)await uploadCardImage(editing.id,photo);onCreated();onClose();}catch(e){notify('Could not save card',errorMessage(e));}finally{setBusy(false);}};
+  const submit=async()=>{if(editing){await saveEdit();return;}const text=caption.trim();if(!text){notify('Add new card','Please enter a caption.');return;}setBusy(true);let card:Card;try{card=await createCard({...(language==='vi'?{label_vi:text}:{label_en:text}),category_id:categoryId??undefined,arasaac_id:!photo&&list[index]?list[index].arasaac_id:undefined});}catch(e){setBusy(false);notify('Could not add card',errorMessage(e));return;}
     if(photo){try{await uploadCardImage(card.id,photo);}catch(e){notify('Card added, but the photo was not saved',errorMessage(e));}}
     setBusy(false);setCaption('');setCategoryId(null);setPhoto(null);setSuggestions([]);onCreated();onClose();};
-  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}><View style={m.backdrop}><View style={m.card}><View style={m.cardTop}><Text style={m.modalTitle}>Add new card</Text><Pressable accessibilityRole="button" accessibilityLabel="Close add card" onPress={onClose} style={m.close}><Text style={m.closeText}>×</Text></Pressable></View><PhotoPicker uri={photo?.uri??list[index]?.image_url} onPrev={()=>step(-1)} onNext={()=>step(1)} onChoose={choosePhoto}/><View style={m.form}><Text style={m.label}>Caption</Text><TextInput value={caption} onChangeText={setCaption} placeholder="Enter card caption..." placeholderTextColor="#a1a4b2" style={m.input}/><Text style={m.label}>Category</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose category" onPress={()=>setCategoriesOpen(open=>!open)} style={m.select}><Text style={[m.selectText,!category&&m.placeholder]}>{categoryName||'Choose category...'}</Text><Text style={m.chevron}>{categoriesOpen?'⌃':'⌄'}</Text></Pressable>{categoriesOpen&&<ScrollView nestedScrollEnabled style={[m.categories,{maxHeight:136}]}>{categories.map(item=><Pressable key={item.id} onPress={()=>{setCategoryId(item.id);setCategoriesOpen(false);}} style={m.category}><Text style={m.categoryText}>{pickText(item.name_vi,item.name_en,language)}</Text></Pressable>)}</ScrollView>}</View><Pressable accessibilityRole="button" accessibilityLabel="Add card" disabled={busy} onPress={submit} style={[m.addButton,busy&&m.addButtonDisabled]}><Text style={m.addText}>ADD</Text></Pressable></View></View></Modal>}
-function AddCategoryModal({visible,onClose,onCreated}:{visible:boolean;onClose:()=>void;onCreated:()=>void}){const {language}=useUi();const [name,setName]=useState('');const [busy,setBusy]=useState(false);const submit=async()=>{const text=name.trim();if(!text){notify('Add category','Please enter a name.');return;}setBusy(true);try{await createCategory(language==='vi'?{name_vi:text}:{name_en:text});setName('');onCreated();onClose();}catch(e){notify('Could not add category',errorMessage(e));}finally{setBusy(false);}};return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}><View style={m.backdrop}><View style={[m.card,m.categoryCard]}><View style={m.cardTop}><Text style={m.modalTitle}>Add category</Text><Pressable accessibilityRole="button" accessibilityLabel="Close add category" onPress={onClose} style={m.close}><Text style={m.closeText}>×</Text></Pressable></View><PhotoPicker/><View style={m.categoryForm}><Text style={m.label}>Name</Text><TextInput value={name} onChangeText={setName} placeholder="Enter category name..." placeholderTextColor="#a1a4b2" style={m.input}/></View><Pressable accessibilityRole="button" accessibilityLabel="Add category" disabled={busy} onPress={submit} style={[m.addButton,busy&&m.addButtonDisabled]}><Text style={m.addText}>ADD</Text></Pressable></View></View></Modal>}
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}><View style={m.backdrop}><View style={m.card}><View style={m.cardTop}><Text style={m.modalTitle}>{editing?'Edit card':'Add new card'}</Text><Pressable accessibilityRole="button" accessibilityLabel={editing?'Close edit card':'Close add card'} onPress={onClose} style={m.close}><Text style={m.closeText}>×</Text></Pressable></View><PhotoPicker uri={photo?.uri??list[index]?.image_url} onPrev={()=>step(-1)} onNext={()=>step(1)} onChoose={choosePhoto}/><View style={m.form}><Text style={m.label}>Caption</Text><TextInput value={caption} onChangeText={setCaption} placeholder="Enter card caption..." placeholderTextColor="#a1a4b2" style={m.input}/><Text style={m.label}>Category</Text><Pressable accessibilityRole="button" accessibilityLabel="Choose category" onPress={()=>setCategoriesOpen(open=>!open)} style={m.select}><Text style={[m.selectText,!category&&m.placeholder]}>{categoryName||(editing?'No category':'Choose category...')}</Text><Text style={m.chevron}>{categoriesOpen?'⌃':'⌄'}</Text></Pressable></View><Pressable accessibilityRole="button" accessibilityLabel={editing?'Save card':'Add card'} disabled={busy} onPress={submit} style={[m.addButton,busy&&m.addButtonDisabled]}><Text style={m.addText}>{editing?'SAVE':'ADD'}</Text></Pressable>{categoriesOpen&&<ScrollView nestedScrollEnabled style={[m.categories,{maxHeight:136}]}><Pressable onPress={()=>{setCategoryId(null);setCategoriesOpen(false);}} style={m.category}><Text style={[m.categoryText,{opacity:.6}]}>No category</Text></Pressable>{categories.map(item=><Pressable key={item.id} onPress={()=>{setCategoryId(item.id);setCategoriesOpen(false);}} style={m.category}><Text style={m.categoryText}>{pickText(item.name_vi,item.name_en,language)}</Text></Pressable>)}</ScrollView>}</View></View></Modal>}
+function AddCategoryModal({visible,onClose,onCreated,category:editing,onDelete}:{visible:boolean;onClose:()=>void;onCreated:()=>void;category?:Category;onDelete?:()=>void}){const {language}=useUi();const originalName=editing?pickText(editing.name_vi,editing.name_en,language):'';const [name,setName]=useState(originalName);const [busy,setBusy]=useState(false);const submit=async()=>{const text=name.trim();if(!text){notify(editing?'Edit category':'Add category','Please enter a name.');return;}if(editing&&text===originalName){onClose();return;}setBusy(true);try{const body=language==='vi'?{name_vi:text}:{name_en:text};if(editing)await updateCategory(editing.id,body);else await createCategory(body);setName('');onCreated();onClose();}catch(e){notify(editing?'Could not save category':'Could not add category',errorMessage(e));}finally{setBusy(false);}};return <Modal visible={visible} transparent animationType="fade" onRequestClose={onClose}><View style={m.backdrop}><View style={[m.card,m.categoryCard,editing&&onDelete&&m.categoryCardEdit]}><View style={m.cardTop}><Text style={m.modalTitle}>{editing?'Edit category':'Add category'}</Text><Pressable accessibilityRole="button" accessibilityLabel={editing?'Close edit category':'Close add category'} onPress={onClose} style={m.close}><Text style={m.closeText}>×</Text></Pressable></View><PhotoPicker/><View style={m.categoryForm}><Text style={m.label}>Name</Text><TextInput value={name} onChangeText={setName} placeholder="Enter category name..." placeholderTextColor="#a1a4b2" style={m.input}/>{editing&&onDelete&&<Pressable accessibilityRole="button" accessibilityLabel="Delete category" onPress={onDelete} style={m.deleteLink}><Text style={m.deleteLinkText}>Delete category</Text></Pressable>}</View><Pressable accessibilityRole="button" accessibilityLabel={editing?'Save category':'Add category'} disabled={busy} onPress={submit} style={[m.addButton,busy&&m.addButtonDisabled]}><Text style={m.addText}>{editing?'SAVE':'ADD'}</Text></Pressable></View></View></Modal>}
 
 function ChildBoard() {
   const { language, gridSize } = useUi();
@@ -713,6 +779,7 @@ const m = StyleSheet.create({
     position: "relative",
   },
   categoryCard: { height: 494 },
+  categoryCardEdit: { height: 540 },
   cardTop: {
     height: 44,
     backgroundColor: "#fff",
@@ -849,7 +916,7 @@ const m = StyleSheet.create({
   },
   categories: {
     position: "absolute",
-    top: 385,
+    top: 429,
     left: 52,
     right: 52,
     zIndex: 4,
@@ -890,6 +957,8 @@ const m = StyleSheet.create({
     elevation: 4,
   },
   addButtonDisabled: { opacity: 0.55 },
+  deleteLink: { alignSelf: "center", height: 32, paddingHorizontal: 12, justifyContent: "center", marginTop: -8 },
+  deleteLinkText: { color: "#c11056", fontFamily: "Nunito_800ExtraBold", fontSize: 14, textDecorationLine: "underline" },
   addText: {
     color: "#fff5f9",
     fontFamily: "MochiBoomDemo",
