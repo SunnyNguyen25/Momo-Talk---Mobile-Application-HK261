@@ -63,10 +63,11 @@ async function imageForm(img: PickedImage) {
 
 export const getMe = () => request<Profile>('GET', '/me');
 export const updateMe = (changes: { full_name?: string; language?: Language; grid_columns?: 3 | 4 | 6 }) => request<Profile>('PATCH', '/me', { json: changes });
-export type GeminiKeyStatus = { configured: boolean; disabled: boolean; reason: string | null };
-export const getGeminiKeyStatus = () => request<GeminiKeyStatus>('GET', '/me/gemini-key');
-export const saveGeminiKey = (apiKey: string) => request<GeminiKeyStatus>('PUT', '/me/gemini-key', { json: { api_key: apiKey } });
-export const deleteGeminiKey = () => request<GeminiKeyStatus>('DELETE', '/me/gemini-key');
+export type GeminiAccountKey = { id: string; suffix: string; disabled: boolean; reason: string | null };
+export type GeminiKeysStatus = { keys: GeminiAccountKey[]; limit: number };
+export const listGeminiKeys = () => request<GeminiKeysStatus>('GET', '/me/gemini-keys');
+export const addGeminiKey = (apiKey: string) => request<GeminiAccountKey>('POST', '/me/gemini-keys', { json: { api_key: apiKey } });
+export const deleteGeminiKey = (id: string) => request<{ deleted: boolean }>('DELETE', `/me/gemini-keys/${id}`);
 export const uploadAvatar = async (img: PickedImage) => request<Profile>('PUT', '/me/avatar', { form: await imageForm(img) });
 
 export const listCategories = async () => (await request<{ categories: Category[] }>('GET', '/categories')).categories;
@@ -75,7 +76,7 @@ export const deleteCategory = (id: string) => request<{ deleted: boolean }>('DEL
 
 export const listCards = async (o: { categoryId?: string | null; q?: string; limit?: number } = {}) =>
   (await request<{ cards: Card[] }>('GET', '/cards', { query: { category_id: o.categoryId, q: o.q, limit: o.limit ?? 200 } })).cards;
-export type SentenceSuggestions = { rows: Card[][]; status?: 'ok' | 'empty' | 'rate_limited' | 'unavailable' };
+export type SentenceSuggestions = { rows: Card[][]; status?: 'ok' | 'empty' | 'no_sentence' | 'rate_limited' | 'unavailable'; message?: string | null };
 export const suggestCards = (body: { selected_ids?: string[]; language: Language; query?: string }, signal?: AbortSignal) =>
   request<SentenceSuggestions>('POST', '/suggestions', { json: body, signal });
 export const createCard = (body: { label_vi?: string; label_en?: string; category_id?: string; arasaac_id?: number }) => request<Card>('POST', '/cards', { json: body });

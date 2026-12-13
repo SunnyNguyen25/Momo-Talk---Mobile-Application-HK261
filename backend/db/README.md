@@ -9,6 +9,8 @@ Run these in the Supabase Dashboard -> SQL Editor, in order, on a new project:
 5. `006_user_gemini_keys.sql`: stores encrypted account-linked Gemini keys.
 6. `007_english_default.sql`: sets English for existing and new profiles; it does not edit card or category labels.
 7. `008_user_gemini_keys_rls.sql`: allows each signed-in account to manage only its own encrypted key.
+8. `009_multiple_user_gemini_keys.sql`: keeps existing keys and allows up to ten encrypted keys per account. Run this before deploying the matching backend code.
+9. `010_english_sentence_words.sql`: adds a few built-in English grammar cards so AI can form complete sentences while using only database cards; existing labels are unchanged.
 
 The header of `003` says it runs "after 001 and 002", but there is no `002` file in this folder. If one exists (for example seed data for the built-in categories and cards), add it here as `002_*.sql`.
 

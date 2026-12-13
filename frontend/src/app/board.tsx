@@ -333,20 +333,23 @@ function ChildBoard() {
   const [contentHeight, setContentHeight] = useState(0);
   const [selected, setSelected] = useState<Card[]>([]);
   const [aiRows, setAiRows] = useState<Card[][]>([]);
-  const [aiStatus, setAiStatus] = useState<'empty' | 'rate_limited' | 'unavailable'>('empty');
+  const [aiStatus, setAiStatus] = useState<'empty' | 'loading' | 'no_sentence' | 'rate_limited' | 'unavailable'>('empty');
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const skipSuggestionForKey = useRef<string | null>(null);
+  const boardInputChanged = useRef(false);
   const [filter, setFilter] = useState<string | null>(null);
   const [keyboardMode, setKeyboardMode] = useState(mode === 'keyboard');
   const { categories } = useCategories();
   const { cards: visible, reload: reloadCards, loading, failed } = useCards(filter);
   const selectedKey = selected.map((card) => card.id).join(',');
   useEffect(() => {
-    if (!selectedKey) return;
+    if (!boardInputChanged.current || selectedKey === skipSuggestionForKey.current) return;
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      suggestCards({ selected_ids: selectedKey.split(','), language }, controller.signal)
-        .then((result) => { if (!cancelled) { setAiRows(result.rows); setAiStatus(result.status === 'rate_limited' || result.status === 'unavailable' ? result.status : 'empty'); } })
-        .catch(() => { if (!cancelled) { setAiRows([]); setAiStatus('unavailable'); } });
+      suggestCards({ selected_ids: selectedKey ? selectedKey.split(',') : [], language }, controller.signal)
+        .then((result) => { if (!cancelled) { setAiRows(result.rows); setAiStatus(result.rows.length ? 'empty' : result.status === 'rate_limited' || result.status === 'unavailable' ? result.status : 'no_sentence'); setAiMessage(result.message ?? null); } })
+        .catch(() => { if (!cancelled) { setAiRows([]); setAiStatus('unavailable'); setAiMessage(null); } });
     }, 1200);
     return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
   }, [selectedKey, language]);
@@ -358,17 +361,26 @@ function ChildBoard() {
     ? Math.max(cardSize * 0.8, (gridHeight - gridGap * 3) / 3)
     : cardSize;
   const canScroll = contentHeight > gridHeight + 1;
-  const suggestionCardWidth = Math.min(52, (width - 40) / 6);
+  const suggestionCardWidth = 52;
 
   if (keyboardMode) return <ChildKeyboard onClose={() => setKeyboardMode(false)} />;
   const latest = selected[selected.length - 1];
   const pick = (card: Card) => {
     speakText(pickText(card.label_vi, card.label_en, language));
+    boardInputChanged.current = true;
+    skipSuggestionForKey.current = null;
     setAiRows([]);
-    setAiStatus('empty');
+    setAiStatus('loading');
     setSelected((words) => [...words, card]);
   };
-  const remove = (index: number) => { setAiRows([]); setSelected((words) => words.filter((_, item) => item !== index)); };
+  const remove = (index: number) => {
+    const remaining = selected.filter((_, item) => item !== index);
+    boardInputChanged.current = true;
+    skipSuggestionForKey.current = null;
+    setAiRows([]);
+    setAiStatus(remaining.length ? 'loading' : 'empty');
+    setSelected(remaining);
+  };
 
   return (
     <AppBackground>
@@ -412,20 +424,22 @@ function ChildBoard() {
         {latest && aiRows.length ? (
           <View style={s.aiPanel}>
             {aiRows.map((row, index) => (
-              <Pressable key={index} accessibilityRole="button" accessibilityLabel={`Use sentence ${row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')}`} onPress={() => { setSelected(row); setAiRows([]); speakText(row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')); }} style={s.aiRow}>
-                {row.map((card) => (
-                  <View style={[s.aiCard, { width: suggestionCardWidth }]} key={card.id}>
+              <ScrollView key={index} horizontal showsHorizontalScrollIndicator={false} style={s.aiRowScroller} contentContainerStyle={{ minWidth: width - 36, justifyContent: 'center' }}>
+              <Pressable accessibilityRole="button" accessibilityLabel={`Use sentence ${row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')}`} onPress={() => { skipSuggestionForKey.current = row.map((card) => card.id).join(','); setSelected(row); setAiRows([]); setAiStatus('empty'); speakText(row.map((card) => pickText(card.label_vi, card.label_en, language)).join(' ')); }} style={s.aiRow}>
+                {row.map((card, cardIndex) => (
+                  <View style={[s.aiCard, { width: suggestionCardWidth }]} key={`${card.id}-${cardIndex}`}>
                     <CardImage card={card} style={s.aiImage} />
                     <Text style={s.aiText} numberOfLines={2}>{pickText(card.label_vi, card.label_en, language)}</Text>
                   </View>
                 ))}
               </Pressable>
+              </ScrollView>
             ))}
           </View>
         ) : latest ? (
           <View style={s.childIntro}>
-            <Text style={[s.childPrompt, { fontSize: promptSize * 0.7, lineHeight: promptSize }]} numberOfLines={2}>
-              {selected.length >= 6 ? 'Sentence is ready to speak' : aiStatus === 'rate_limited' ? 'AI is busy. Try again in a minute.' : aiStatus === 'unavailable' ? 'Could not load suggestions.' : 'No sentence suggestions yet'}
+            <Text style={[s.childPrompt, { fontSize: promptSize * 0.7, lineHeight: promptSize }]} numberOfLines={4}>
+              {aiStatus === 'rate_limited' ? 'AI is busy. Try again in a minute.' : aiStatus === 'unavailable' ? aiMessage ?? 'Could not load suggestions.' : aiStatus === 'no_sentence' ? aiMessage ?? "I couldn't make a natural sentence with these words. Try changing one." : aiStatus === 'loading' ? 'Finding a sentence...' : 'No sentence suggestions yet'}
             </Text>
           </View>
         ) : (
@@ -484,9 +498,14 @@ function ChildKeyboard({ onClose }: { onClose(): void }) {
   const [chosen, setChosen] = useState<Card[]>([]);
   const [matches, setMatches] = useState<Card[]>([]);
   const [aiRows, setAiRows] = useState<Card[][]>([]);
-  const [aiStatus, setAiStatus] = useState<'empty' | 'rate_limited' | 'unavailable'>('empty');
+  const [aiStatus, setAiStatus] = useState<'empty' | 'loading' | 'no_sentence' | 'rate_limited' | 'unavailable'>('empty');
+  const [aiMessage, setAiMessage] = useState<string | null>(null);
+  const skipSuggestionForInput = useRef<string | null>(null);
+  const keyboardInputChanged = useRef(false);
   const normalized = /\s$/.test(typed) ? '' : (typed.match(/[^\s]+$/)?.[0] ?? '').toLowerCase();
   const chosenKey = chosen.map((card) => card.id).join(',');
+  const typedQuery = typed.trim();
+  const suggestionInputKey = JSON.stringify([chosenKey, typed, language]);
   const labelOf = (card: Card) => pickText(card.label_vi, card.label_en, language);
   const lowerLabel = (card: Card) => labelOf(card).toLocaleLowerCase(language === 'vi' ? 'vi-VN' : 'en-US');
   const sentenceOf = (cards: Card[]) => cards.map((card, index) => index === 0 ? labelOf(card) : lowerLabel(card)).join(' ');
@@ -501,19 +520,21 @@ function ChildKeyboard({ onClose }: { onClose(): void }) {
     return () => { cancelled = true; clearTimeout(timer); };
   }, [normalized]);
   useEffect(() => {
-    if (!chosenKey && !typed.trim()) return;
+    if (!keyboardInputChanged.current || suggestionInputKey === skipSuggestionForInput.current) return;
     let cancelled = false;
     const controller = new AbortController();
     const timer = setTimeout(() => {
-      suggestCards({ selected_ids: chosenKey ? chosenKey.split(',') : [], query: typed.trim().slice(-300), language }, controller.signal)
-        .then((result) => { if (!cancelled) { setAiRows(result.rows); setAiStatus(result.status === 'rate_limited' || result.status === 'unavailable' ? result.status : 'empty'); } })
-        .catch(() => { if (!cancelled) { setAiRows([]); setAiStatus('unavailable'); } });
+      suggestCards({ selected_ids: chosenKey ? chosenKey.split(',') : [], query: typedQuery.slice(-300), language }, controller.signal)
+        .then((result) => { if (!cancelled) { setAiRows(result.rows); setAiStatus(result.rows.length ? 'empty' : result.status === 'rate_limited' || result.status === 'unavailable' ? result.status : 'no_sentence'); setAiMessage(result.message ?? null); } })
+        .catch(() => { if (!cancelled) { setAiRows([]); setAiStatus('unavailable'); setAiMessage(null); } });
     }, 1200);
     return () => { cancelled = true; clearTimeout(timer); controller.abort(); };
-  }, [chosenKey, typed, language]);
+  }, [chosenKey, typed, typedQuery, language, suggestionInputKey]);
   const add = (card: Card) => {
+    keyboardInputChanged.current = true;
+    skipSuggestionForInput.current = null;
     setAiRows([]);
-    setAiStatus('empty');
+    setAiStatus('loading');
     setChosen((cards) => [...cards, card]);
     setTyped((text) => {
       const previous = text.replace(/[^\s]+$/, '').trimEnd();
@@ -521,7 +542,15 @@ function ChildKeyboard({ onClose }: { onClose(): void }) {
     });
     speakText(labelOf(card));
   };
-  const editText = (text: string) => { setTyped(text); setChosen([]); setAiRows([]); setAiStatus('empty'); };
+  const editText = (text: string) => {
+    if (text === typed) return;
+    keyboardInputChanged.current = true;
+    skipSuggestionForInput.current = null;
+    setTyped(text);
+    setChosen([]);
+    setAiRows([]);
+    setAiStatus(text.trim() ? 'loading' : 'empty');
+  };
   return <AppBackground><SafeAreaView style={s.keyboardSafe}>
     <View pointerEvents="none" style={s.keyboardTopBand} />
     <ScrollView style={s.keyboardScroll} contentContainerStyle={s.keyboardContent} keyboardShouldPersistTaps="always" showsVerticalScrollIndicator={false}>
@@ -532,11 +561,12 @@ function ChildKeyboard({ onClose }: { onClose(): void }) {
       <Pressable accessibilityRole="button" accessibilityLabel="Speak typed sentence" onPress={() => speakText(typed)} style={s.send}><Text style={s.sendText}>→</Text></Pressable>
     </View>
     <View style={s.keyboardAiRows} accessibilityLabel="AI sentence suggestions">{(chosenKey || typed.trim() ? aiRows.slice(0, 2) : []).map((row, rowIndex) =>
-      <Pressable key={rowIndex} accessibilityRole="button" accessibilityLabel={`Use sentence ${sentenceOf(row)}`} onPress={() => { const sentence = sentenceOf(row); setChosen(row); setTyped(`${sentence} `); setAiRows([]); speakText(sentence); }} style={s.keyboardAiRow}>{row.map((card) =>
-        <View key={card.id} style={[s.keyboardAiCard, { width: Math.min(64, (width - 52 - (row.length - 1) * 8) / row.length) }]}>
+      <ScrollView key={rowIndex} horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ minWidth: width - 36, justifyContent: 'center' }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={`Use sentence ${sentenceOf(row)}`} onPress={() => { const sentence = sentenceOf(row); const acceptedText = `${sentence} `; skipSuggestionForInput.current = JSON.stringify([row.map((card) => card.id).join(','), acceptedText, language]); setChosen(row); setTyped(acceptedText); setAiRows([]); setAiStatus('empty'); speakText(sentence); }} style={s.keyboardAiRow}>{row.map((card, cardIndex) =>
+        <View key={`${card.id}-${cardIndex}`} style={[s.keyboardAiCard, { width: 64 }]}>
           <CardImage card={card} style={s.keyboardAiImage} /><Text style={s.keyboardAiText} numberOfLines={2}>{labelOf(card)}</Text>
-        </View>)}</Pressable>)}
-      {!!typed.trim() && !aiRows.length && aiStatus !== 'empty' && <Text style={s.keyboardChosen}>{aiStatus === 'rate_limited' ? 'AI is busy. Try again in a minute.' : 'Could not load suggestions.'}</Text>}
+        </View>)}</Pressable></ScrollView>)}
+      {!!typed.trim() && !aiRows.length && aiStatus !== 'empty' && <Text style={s.keyboardChosen}>{aiStatus === 'rate_limited' ? 'AI is busy. Try again in a minute.' : aiStatus === 'unavailable' ? aiMessage ?? 'Could not load suggestions.' : aiStatus === 'no_sentence' ? aiMessage ?? "I couldn't make a natural sentence with these words. Try changing one." : 'Finding a sentence...'}</Text>}
     </View>
     {normalized && <View style={s.keyboardSuggestionGrid} accessibilityLabel="Words matching typed text">
       {matches.map((card) => <Pressable accessibilityRole="button" accessibilityLabel={`Add ${labelOf(card)}`} key={card.id} onPress={() => add(card)} style={s.keyboardSuggestionCard}>
@@ -1041,6 +1071,7 @@ const s = StyleSheet.create({
     marginTop: -2,
   },
   aiPanel: { height: "21%", gap: 3, justifyContent: "center" },
+  aiRowScroller: { height: 58, flexGrow: 0 },
   aiRow: {
     height: 58,
     flexDirection: "row",

@@ -3,6 +3,7 @@ import { useState } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
+  Pressable,
   StyleSheet,
   Text,
   TextInput,
@@ -69,13 +70,16 @@ export default function Login() {
           />
         </KeyboardAvoidingView>
         <PrimaryButton label="LOG IN" disabled={busy} onPress={logIn} />
+        <Pressable accessibilityRole="link" accessibilityLabel="Create a new account" onPress={() => router.push('/signup')} style={s.signupLink}>
+          <Text style={s.signupText}>New here? Create an account</Text>
+        </Pressable>
       </SafeAreaView>
     </AppBackground>
   );
 }
 
 const s = StyleSheet.create({
-  safe: { flex: 1, padding: 20, paddingBottom: 52 },
+  safe: { flex: 1, padding: 20, paddingBottom: 35 },
   content: { flex: 1, justifyContent: 'center', gap: 16 },
   title: {
     color: '#fff',
@@ -92,4 +96,6 @@ const s = StyleSheet.create({
     paddingHorizontal: 20,
     color: '#57223f',
   },
+  signupLink: { minHeight: 48, alignItems: 'center', justifyContent: 'center', marginTop: 10 },
+  signupText: { color: '#fff', fontFamily: 'Nunito_800ExtraBold', fontSize: 16, textDecorationLine: 'underline' },
 });

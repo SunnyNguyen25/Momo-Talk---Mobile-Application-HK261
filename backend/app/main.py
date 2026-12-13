@@ -1,4 +1,5 @@
 from contextlib import asynccontextmanager
+import logging
 
 import httpx
 from fastapi import FastAPI
@@ -9,6 +10,8 @@ from .errors import ok, register_error_handlers
 from .routers import cards, categories, images, me, suggestions
 from .services.gemini_keys import GeminiKeyPool
 
+log = logging.getLogger("momotalk")
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -18,6 +21,9 @@ async def lifespan(app: FastAPI):
     app.state.suggestion_cache = {}
     app.state.gemini_keys = GeminiKeyPool()
     await app.state.gemini_keys.sync_disabled(app.state.http, settings)
+    log.warning("Shared Gemini keys loaded: %d total, %d enabled",
+                len(app.state.gemini_keys.keys),
+                len(app.state.gemini_keys.keys) - len(app.state.gemini_keys.disabled))
     yield
     await app.state.http.aclose()
 

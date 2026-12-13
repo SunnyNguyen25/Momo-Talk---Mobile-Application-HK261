@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, File, Request, UploadFile
 from pydantic import BaseModel, Field, SecretStr
+from uuid import UUID
 
 from ..config import Settings, get_settings
 from ..deps import CurrentUser, get_current_user, get_db
@@ -81,7 +82,7 @@ async def upload_avatar(
 async def get_gemini_key_status(
     request: Request, user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
 ):
-    return ok(await UserGeminiKeys(request.app.state.http, settings, user.token).status(user.id))
+    return ok(await UserGeminiKeys(request.app.state.http, settings, user.token).legacy_status(user.id))
 
 
 @router.put("/gemini-key")
@@ -100,5 +101,33 @@ async def save_gemini_key(
 async def delete_gemini_key(
     request: Request, user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
 ):
-    await UserGeminiKeys(request.app.state.http, settings, user.token).remove(user.id)
-    return ok({"configured": False, "disabled": False, "reason": None})
+    store = UserGeminiKeys(request.app.state.http, settings, user.token)
+    await store.remove_first(user.id)
+    return ok(await store.legacy_status(user.id))
+
+
+@router.get("/gemini-keys")
+async def list_gemini_keys(
+    request: Request, user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
+):
+    return ok(await UserGeminiKeys(request.app.state.http, settings, user.token).status(user.id))
+
+
+@router.post("/gemini-keys")
+async def add_gemini_key(
+    body: GeminiKeyInput, request: Request,
+    user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
+):
+    value = body.api_key.get_secret_value().strip()
+    if len(value) < 8:
+        raise AppError(422, "VALIDATION_ERROR", "Gemini API key is too short.")
+    return ok(await UserGeminiKeys(request.app.state.http, settings, user.token).save(user.id, value))
+
+
+@router.delete("/gemini-keys/{key_id}")
+async def remove_gemini_key(
+    key_id: UUID, request: Request,
+    user: CurrentUser = Depends(get_current_user), settings: Settings = Depends(get_settings),
+):
+    await UserGeminiKeys(request.app.state.http, settings, user.token).remove(user.id, str(key_id))
+    return ok({"deleted": True})

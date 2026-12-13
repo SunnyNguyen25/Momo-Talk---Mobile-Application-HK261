@@ -18,7 +18,7 @@ class Settings(BaseSettings):
 
     arasaac_api_url: str = "https://api.arasaac.org/v1"
     arasaac_static_url: str = "https://static.arasaac.org/pictograms"
-    gemini_model: str = "gemini/gemini-3.6-flash"
+    gemini_model: str = "gemini/gemini-3.5-flash-lite"
 
 
 @lru_cache
