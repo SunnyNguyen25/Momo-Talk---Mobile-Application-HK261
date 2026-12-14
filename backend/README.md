@@ -16,13 +16,13 @@ pip install -r requirements.txt
 cp .env.example .env                                    # fill SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY
 uvicorn app.main:app --reload
 ```
-Shared Gemini suggestions use the included `gemini_keys.json`. Restart the backend after changing it. No Gemini key environment variable is needed.
-`GEMINI_MODEL` defaults to `gemini/gemini-3.6-flash`. Without a usable key or when Gemini is unavailable,
+For local shared Gemini suggestions, copy `gemini_keys.example.json` to the ignored `gemini_keys.json` and add a key. On Render, create the Secret File at `/etc/secrets/gemini_keys.json`. No Gemini key environment variable is needed.
+`GEMINI_MODEL` defaults to `gemini/gemini-3.5-flash-lite`. Without a usable key or when Gemini is unavailable,
 the endpoint returns no sentence suggestions.
 
 ### Shared and account-linked Gemini keys
 
-The repository includes `gemini_keys.json` with the shared keys. The backend reads that file automatically at startup; on Render it uses `/etc/secrets/gemini_keys.json` instead if that file exists. Each account can add up to ten private keys in Profile. The backend tries enabled account keys in order, then the shared JSON keys. On Gemini 429 or invalid credentials, it marks only the failing key disabled and tries the next one. A disabled key stays off until you replace it. Keys from one Google Cloud project share the same quota. Keep each shared key in a different project if you need independent project quotas. The included JSON is copied into the backend Docker image; never expose it through the mobile app.
+Never commit `gemini_keys.json`: use the tracked `gemini_keys.example.json` only as a format template. The backend reads the local ignored file automatically at startup; on Render it reads `/etc/secrets/gemini_keys.json`. Each account can add up to ten private keys in Profile. The backend tries enabled account keys in order, then the shared JSON keys. On Gemini 429 or invalid credentials, it marks only the failing key disabled and tries the next one. A disabled key stays off until you replace it. Keys from one Google Cloud project share the same quota. Keep each shared key in a different project if you need independent project quotas. Never expose shared keys through the mobile app or Docker image.
 
 Run migrations `005_gemini_key_state.sql`, `006_user_gemini_keys.sql`, `008_user_gemini_keys_rls.sql`, `009_multiple_user_gemini_keys.sql`, and `010_english_sentence_words.sql` in order. Migration `010` adds a few English grammar cards; suggestions still use only cards in the database. Set `GEMINI_KEY_ENCRYPTION_KEY` on the backend. Generate it with `python -c 'from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())'` and keep it unchanged on future deploys: changing it makes saved account keys unreadable. Keys entered in Profile by Parent or Child are encrypted before storage, tied to the signed-in account, and never returned to the app. Profile lists each saved key, its status, and a remove control. `SUPABASE_SECRET_KEY` is optional for persistent disabled status of shared keys.
 

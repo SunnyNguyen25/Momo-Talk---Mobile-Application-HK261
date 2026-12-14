@@ -1,14 +1,9 @@
 {
   "keys": [
-    { "id": "key-01", "api_key": "REPLACE_ME_01", "disabled": false },
-    { "id": "key-02", "api_key": "REPLACE_ME_02", "disabled": false },
-    { "id": "key-03", "api_key": "REPLACE_ME_03", "disabled": false },
-    { "id": "key-04", "api_key": "REPLACE_ME_04", "disabled": false },
-    { "id": "key-05", "api_key": "REPLACE_ME_05", "disabled": false },
-    { "id": "key-06", "api_key": "REPLACE_ME_06", "disabled": false },
-    { "id": "key-07", "api_key": "REPLACE_ME_07", "disabled": false },
-    { "id": "key-08", "api_key": "REPLACE_ME_08", "disabled": false },
-    { "id": "key-09", "api_key": "REPLACE_ME_09", "disabled": false },
-    { "id": "key-10", "api_key": "REPLACE_ME_10", "disabled": false }
+    {
+      "id": "shared-01",
+      "api_key": "replace-with-a-Gemini-key",
+      "disabled": false
+    }
   ]
 }
