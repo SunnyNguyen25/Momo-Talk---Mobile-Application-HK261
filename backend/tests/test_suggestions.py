@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import asyncio
 import json
 import httpx
-import litellm
+import app.routers.suggestions as litellm
 import respx
 from pathlib import Path
 
@@ -18,6 +18,38 @@ def _set_test_key(api, key: str | None) -> None:
     pool = GeminiKeyPool(Path(__file__).parent / "__missing_keys__.json")
     pool.keys = [GeminiKey("test", key)] if key else []
     api.app.state.gemini_keys = pool
+
+
+def test_direct_gemini_request_preserves_model_prompt_and_parameters():
+    captured: dict = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        captured["url"] = str(request.url)
+        captured["key"] = request.headers["x-goog-api-key"]
+        captured["payload"] = json.loads(request.content)
+        return httpx.Response(200, json={"candidates": [{"content": {"parts": [{"text": '{"rows": []}'}]}}]})
+
+    async def scenario():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as http:
+            return await litellm.acompletion(
+                http=http,
+                model="gemini/gemini-3.5-flash-lite",
+                api_key="test-key",
+                messages=[{"role": "system", "content": "keep this prompt"}, {"role": "user", "content": "keep this input"}],
+                response_format={"type": "json_object"},
+                reasoning_effort="medium",
+                max_retries=0,
+            )
+
+    response = asyncio.run(scenario())
+    assert response.choices[0].message.content == '{"rows": []}'
+    assert captured["url"].endswith("/models/gemini-3.5-flash-lite:generateContent")
+    assert captured["key"] == "test-key"
+    assert captured["payload"] == {
+        "systemInstruction": {"parts": [{"text": "keep this prompt"}]},
+        "contents": [{"role": "user", "parts": [{"text": "keep this input"}]}],
+        "generationConfig": {"responseMimeType": "application/json", "thinkingConfig": {"thinkingLevel": "MEDIUM"}},
+    }
 
 
 def test_json_keys_skip_disabled_entries(tmp_path):
@@ -461,5 +493,5 @@ def test_temporary_gemini_outage_tries_next_shared_key_without_disabling(api, mo
     monkeypatch.setattr(litellm, "acompletion", fake_completion)
     response = api.post("/api/v1/suggestions", json={"selected_ids": [CARD_A]}, headers=GOOD)
     assert response.json()["data"]["status"] == "ok"
-    assert used == ["first-key", "second-key"]
+    assert used == ["first-key", "first-key", "second-key"]
     assert not api.app.state.gemini_keys.disabled

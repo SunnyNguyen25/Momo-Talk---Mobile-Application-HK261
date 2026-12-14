@@ -3,7 +3,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import httpx
-import litellm
+import app.routers.suggestions as litellm
 from cryptography.fernet import Fernet
 
 from app.config import get_settings

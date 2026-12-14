@@ -6,8 +6,10 @@ import logging
 import hashlib
 import time
 import unicodedata
+from types import SimpleNamespace
 from uuid import UUID
 
+import httpx
 from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel, Field
 
@@ -140,6 +142,89 @@ def _resolve_card_labels(raw: object, rows: list[dict], selected: list[str]) -> 
     return {"rows": resolved_rows}
 
 
+class ServiceUnavailableError(Exception):
+    """Gemini returned a retryable 5xx response."""
+
+
+class RateLimitError(Exception):
+    """Gemini rejected the key because its quota is exhausted."""
+
+
+class AuthenticationError(Exception):
+    """Gemini did not accept the API key."""
+
+
+class PermissionDeniedError(Exception):
+    """The key is not allowed to use this Gemini API/model."""
+
+
+class APIConnectionError(Exception):
+    """The request could not reach Gemini."""
+
+
+class Timeout(Exception):
+    """Gemini did not answer before the configured HTTP timeout."""
+
+
+def _gemini_error(response: httpx.Response) -> Exception:
+    if response.status_code == 401:
+        return AuthenticationError(response.text)
+    if response.status_code == 403:
+        return PermissionDeniedError(response.text)
+    if response.status_code == 429:
+        return RateLimitError(response.text)
+    if response.status_code >= 500:
+        return ServiceUnavailableError(response.text)
+    return httpx.HTTPStatusError("Gemini request failed", request=response.request, response=response)
+
+
+async def acompletion(
+    *,
+    http: httpx.AsyncClient,
+    model: str,
+    api_key: str,
+    messages: list[dict],
+    response_format: dict,
+    reasoning_effort: str,
+    max_retries: int,
+) -> SimpleNamespace:
+    """Call Gemini directly while keeping the existing chat request contract."""
+    system = "\n".join(str(message["content"]) for message in messages if message.get("role") == "system")
+    contents = [
+        {"role": "model" if message.get("role") == "assistant" else "user", "parts": [{"text": str(message["content"])}]}
+        for message in messages if message.get("role") != "system"
+    ]
+    # LiteLLM's Gemini provider receives the model with a `gemini/` prefix;
+    # Google REST accepts the identical model name without that provider prefix.
+    model_name = model.removeprefix("gemini/")
+    payload = {
+        "systemInstruction": {"parts": [{"text": system}]},
+        "contents": contents,
+        "generationConfig": {
+            "responseMimeType": "application/json",
+            "thinkingConfig": {"thinkingLevel": reasoning_effort.upper()},
+        },
+    }
+    try:
+        response = await http.post(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent",
+            headers={"x-goog-api-key": api_key},
+            json=payload,
+        )
+    except httpx.TimeoutException as exc:
+        raise Timeout(str(exc)) from exc
+    except httpx.RequestError as exc:
+        raise APIConnectionError(str(exc)) from exc
+    if response.is_error:
+        raise _gemini_error(response)
+    try:
+        parts = response.json()["candidates"][0]["content"]["parts"]
+        content = "".join(part.get("text", "") for part in parts if not part.get("thought"))
+    except (KeyError, IndexError, TypeError, ValueError) as exc:
+        raise ValueError("Gemini response did not contain generated text") from exc
+    return SimpleNamespace(choices=[SimpleNamespace(message=SimpleNamespace(content=content))])
+
+
 async def _all_visible_cards(db: SupabaseUser) -> list[dict]:
     """Page through the full RLS-filtered catalog instead of stopping at 1,000."""
     rows: list[dict] = []
@@ -154,15 +239,10 @@ async def _all_visible_cards(db: SupabaseUser) -> list[dict]:
 
 
 async def _ask_gemini(request: Request, settings: Settings, api_key: str, messages: list[dict]) -> str | None:
-    import litellm
-
-    # Our own error handler reports the actionable failure; suppress LiteLLM's
-    # generic feedback banner that otherwise makes a temporary 503 look fatal.
-    litellm.suppress_debug_info = True
-
     if await request.is_disconnected():
         return None
-    completion = asyncio.create_task(litellm.acompletion(
+    completion = asyncio.create_task(acompletion(
+        http=request.app.state.http,
         model=settings.gemini_model,
         api_key=api_key,
         messages=messages,
@@ -250,7 +330,7 @@ async def suggest_cards(
                 api_key = key.value
                 key_id = key.id
             try:
-                attempts = 2 if use_personal else 1
+                attempts = 2
                 for attempt in range(attempts):
                     try:
                         content = await _ask_gemini(request, settings, api_key, messages)
